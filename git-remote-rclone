@@ -112,12 +112,6 @@ def cmd_git_refs(git_dir: str) -> str:
     ).stdout.strip()
 
 
-def cmd_git_gc(git_dir: str):
-    env = os.environ.copy()
-    env.pop("GIT_DIR", None)
-    cmd(["git", "gc", "--aggressive", "--prune=now"], env=env, cwd=git_dir)
-
-
 def cmd_git_upload_pack(local_server_dir: str):
     cmd(["git-upload-pack", local_server_dir], stdin=None, stdout=None)
 
