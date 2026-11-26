@@ -209,11 +209,7 @@ def read_hashes(hash_file: str) -> dict[str, str]:
         return {}
     if content.startswith(b"\x1f\x8b"):
         content = gzip.decompress(content)
-    try:
-        return json.loads(content)
-    except json.JSONDecodeError:
-        warn("Unable to parse hash file!")
-        return {}
+    return json.loads(content) if content else {}
 
 
 def write_hashes(hash_file: str, hashes: dict[str, str]):
@@ -248,7 +244,7 @@ class GitRemote:
 
         # initialize files and dirs
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
-        Path(self.rclone_hash_file).touch()
+        Path(self.rclone_hash_file).write_text("")  # wipe hash file
         try:
             Path(rclone_lock_dir).mkdir()
         except FileExistsError as e:
