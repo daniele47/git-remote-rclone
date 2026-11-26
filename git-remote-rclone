@@ -235,7 +235,7 @@ class GitRemote:
         self.remote_repo = f"{self.remote_url}/repo"
         self.remote_hash = f"{self.remote_url}/hash"
         self.remote_lock_root = f"{self.remote_url}/lock"
-        self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
+        self.remote_lock = None
         self.remote_lock_acquired = False
 
         # local paths
@@ -247,22 +247,26 @@ class GitRemote:
         self.local_lock_acquired = False
 
     def init_local_resources(self):
-        self.init_resources_run = True
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
         try:
-            self.local_lock_acquired = True
             Path(self.rclone_lock_dir).mkdir()
+            self.local_lock_acquired = True
         except FileExistsError as e:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
         Path(self.rclone_hash_file).write_text("")  # wipe hash file
 
-    def acquire_remote_lock(self):
-        log("Acquiring remote lock...")
-        self.remote_lock_acquired = True
+    def acquire_remote_lock(self, is_reader: bool):
+        lock_type = "read-only" if is_reader else "read-write"
+        log(f"Acquiring {lock_type} remote lock...")
+        if is_reader:
+            self.remote_lock = f"{self.remote_lock_root}/r{secrets.token_urlsafe(32)}"
+        else:
+            self.remote_lock = f"{self.remote_lock_root}/w{secrets.token_urlsafe(32)}"
         cmd_rclone_mkdir(self.remote_lock)
         locks = cmd_rclone_ls(self.remote_lock_root)
+        self.remote_lock_acquired = True
         assert isinstance(locks, list)
-        if len(locks) != 1:
+        if len(locks) != 1 and any(s.startswith("w") for s in locks):
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
@@ -281,6 +285,7 @@ class GitRemote:
         if self.remote_lock_acquired:
             self.remote_lock_acquired = False
             logged = assure_logged(logged)
+            assert self.remote_lock is not None
             cmd_rclone_rmdir(self.remote_lock)
 
     def download_rclone_remote(self):
@@ -339,10 +344,10 @@ class GitRemote:
                     warn(f"Remote url {self.remote_url} does not exist!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
-                    self.acquire_remote_lock()
+                    self.acquire_remote_lock(False)
                     cmd_git_init(self.rclone_repo_dir)
                 else:
-                    self.acquire_remote_lock()
+                    self.acquire_remote_lock(False)
                     self.download_rclone_remote()
 
                 # send to local server
@@ -361,7 +366,7 @@ class GitRemote:
                 # checking remote repo exists, and download it
                 if not cmd_rclone_url_exist(self.remote_url, must_contain):
                     err_quit(f"Remote url {self.remote_url} does not exist!")
-                self.acquire_remote_lock()
+                self.acquire_remote_lock(True)
                 self.download_rclone_remote()
 
                 # receive from local server
@@ -390,7 +395,5 @@ if __name__ == "__main__":
     try:
         git_remote.init_local_resources()
         git_remote.communicate()
+    finally:
         git_remote.release_resources()
-    except:
-        git_remote.release_resources()
-        raise
