@@ -21,3 +21,11 @@ As such the url will be a directory containing:
 - `repo/`: 1-1 the git directory of the local server (kept at `.git/rclone`, to allow partial transfers across git operations)
 - `hash` : a file that stores the hash of ALL files in the `repo` directory
 - `lock/`: a directory where locks are going to be placed in whilst a git operation is running
+
+# how to use
+
+- create repository:
+    - just `git push` and if repo doesn't exist, the script will prompt to create it
+
+- delete repository:
+    - no way to handle that via git, just manually run `rclone purge RCLONE_REMOTE:PATH/TO/DIR`

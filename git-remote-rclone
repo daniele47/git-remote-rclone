@@ -379,13 +379,13 @@ class GitRemote:
                 cmd_git_upload_pack(self.rclone_repo_dir)
 
             case _:
-                err_quit(f"Invalid line received: {line}")
+                raise ValueError(f"Invalid line received: {line}")
 
 
 ### EXECUTION ###
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        err_quit("Usage: git-remote-rclone REMOTE_NAME REMOTE_URL")
+        raise ValueError("Usage: git-remote-rclone REMOTE_NAME REMOTE_URL")
 
     # setup default for env vars
     os.environ.setdefault("RCLONE_PROGRESS", "true")
