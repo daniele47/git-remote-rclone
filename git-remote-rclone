@@ -89,7 +89,8 @@ def question(msg: str) -> bool:
 
 ### SUBPROCESSES ###
 def cmd(params: list[str], **kwargs) -> subprocess.CompletedProcess:
-    kwargs.setdefault("stdin", subprocess.DEVNULL)
+    if "input" not in kwargs:
+        kwargs.setdefault("stdin", subprocess.DEVNULL)
     kwargs.setdefault("stdout", sys.stderr)
     kwargs.setdefault("check", True)
     return subprocess.run(params, **kwargs)  # noqa: PLW1510
@@ -138,7 +139,6 @@ def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
     result = cmd(
         ["rclone", "lsf", remote_url],
         stdout=subprocess.PIPE,
-        check=False,
         text=True,
         env=env,
     )
@@ -172,21 +172,16 @@ def cmd_rclone_rmdir(remote_url: str):
     cmd(["rclone", "rmdir", remote_url])
 
 
-def cmd_rclone_delete(remote_url, remote_relpaths: list[str]):
-    cmd(
-        ["rclone", "delete", remote_url, "--files-from-raw", "-"],
-        stdin=None,
-        input="\n".join(remote_relpaths),
-        text=True,
-    )
-
-
 def cmd_rclone_copy(src: str, dst: str):
     cmd(["rclone", "copyto", "--ignore-times", src, dst])
 
 
-def cmd_rclone_sync(src: str, dst: str):
-    cmd(["rclone", "sync", src, dst])
+def cmd_rclone_sync(src: str, dst: str, file_filter: list[str]):
+    cmd(
+        ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
+        input="\n".join(f"+ /{path}" for path in file_filter) + "\n- **\n",
+        text=True,
+    )
 
 
 ### HASH OPERATIONS ###
@@ -214,12 +209,20 @@ def read_hashes(hash_file: str) -> dict[str, str]:
         return {}
     if content.startswith(b"\x1f\x8b"):
         content = gzip.decompress(content)
-    return json.loads(content) if content.strip() else {}
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        warn("Unable to parse hash file!")
+        return {}
 
 
 def write_hashes(hash_file: str, hashes: dict[str, str]):
     content = json.dumps(hashes).encode("utf-8")
     Path(hash_file).write_bytes(gzip.compress(content))
+
+
+def diff_dicts(d1: dict, d2: dict):
+    return {key for key in d1.keys() | d2.keys() if d1.get(key) != d2.get(key)}
 
 
 ### GIT REMOTE ###
@@ -281,7 +284,6 @@ class GitRemote:
     def download_rclone_remote(self):
         log("Downloading remote hash file...")
         cmd_rclone_copy(self.remote_hash, self.rclone_hash_file)
-        # compute file diff using hashes
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
@@ -289,11 +291,9 @@ class GitRemote:
             note("Skipping download of remote repo as it matches local repo!")
         # delete local file that diff (force rclone sync to resend them)
         else:
-            for file in hashes:
-                if hashes[file] != remote_hashes.get(file):
-                    (Path(self.rclone_repo_dir) / file).unlink()
-            log("Downloading remote repo...")
-            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir)
+            file_diff = list(diff_dicts(hashes, remote_hashes))
+            log(f"Downloading remote repo ({len(file_diff)} files differ)...")
+            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
@@ -302,22 +302,12 @@ class GitRemote:
             err_quit("Downloaded repo files checksums don't match downloaded hash!")
 
     def upload_rclone_remote(self):
-        log("Uploading repo to remote...")
-        # compute hashes
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
-        # compute file diff
-        files_to_delete = []
-        for file in remote_hashes:
-            hash1 = hashes.get(file)
-            hash2 = remote_hashes[file]
-            if hash1 != hash2:
-                files_to_delete.append(file)
-        # force remote to delete file that diff (force sync to resend them)
-        if files_to_delete:
-            cmd_rclone_delete(self.remote_repo, files_to_delete)
-        # send repo to remote
-        cmd_rclone_sync(self.rclone_repo_dir, self.remote_repo)
+        file_diff = list(diff_dicts(hashes, remote_hashes))
+        log(f"Uploading repo to remote ({len(file_diff)} files differ)...")
+        # compute hashes
+        cmd_rclone_sync(self.rclone_repo_dir, self.remote_repo, file_diff)
         # send hash file to remote
         log("Uploading hash to remote...")
         write_hashes(self.rclone_hash_file, hashes)
