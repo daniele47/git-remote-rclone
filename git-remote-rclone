@@ -395,5 +395,7 @@ if __name__ == "__main__":
     try:
         git_remote.init_local_resources()
         git_remote.communicate()
+    except KeyboardInterrupt:
+        pass
     finally:
         git_remote.release_resources()
