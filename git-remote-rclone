@@ -17,9 +17,7 @@ import gzip
 import hashlib
 import json
 import os
-import secrets
 import shutil
-import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -231,51 +229,22 @@ class GitRemote:
         self.remote_name = f"{self.remote_url.split(':')[0]}:"
         self.remote_repo = f"{self.remote_url}/repo"
         self.remote_hash = f"{self.remote_url}/hash"
-        self.remote_lock_root = f"{self.remote_url}/lock"
-        self.remote_rlock = f"{self.remote_lock_root}/r${secrets.token_hex(32)}"
-        self.remote_rwlock = f"{self.remote_lock_root}/w${secrets.token_hex(32)}"
 
         # local paths
         git_dir = os.environ["GIT_DIR"]
         rclone_dir = os.path.realpath(os.path.join(git_dir, "rclone"))
         rclone_lock_dir = os.path.join(rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(rclone_dir, "repo")
-        self.rclone_hash_file = os.path.join(rclone_dir, "hash")
+        self.rclone_hash_file = os.path.join(rclone_lock_dir, "hash")
 
         # initialize files and dirs
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
-        Path(self.rclone_hash_file).write_text("")  # wipe hash file
         try:
             Path(rclone_lock_dir).mkdir()
         except FileExistsError as e:
-            err_quit(f"Could not acquire lock at '{e.filename}'!")
+            err_quit(f"Could not acquire local lock at '{e.filename}'!")
+        Path(self.rclone_hash_file).write_text("")  # wipe hash file
         atexit.register(shutil.rmtree, rclone_lock_dir, ignore_errors=True)
-
-    def acquire_lock(self, is_reader: bool):
-        log("Acquiring lock on the remote...")
-        cmd_rclone_mkdir(self.remote_rlock if is_reader else self.remote_rwlock)
-        locks = cmd_rclone_ls(self.remote_lock_root)
-        # lock acquired
-        if all(s.startswith("r") for s in locks) or len(locks) == 1:
-            atexit.register(self.release_lock, is_reader=is_reader)
-        # couldn't acquire lock
-        else:
-            err_msg = f"Failed to acquire lock at '{self.remote_lock_root}'!"
-            err_quit(err_msg, exit_code=None)
-            self.release_lock(is_reader)
-            sys.exit(1)
-
-    def release_lock(self, is_reader: bool):
-        # cleanup
-        log("Releasing lock on the remote...")
-        sig = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT}
-        old = signal.pthread_sigmask(signal.SIG_BLOCK, sig)
-        try:
-            cmd_rclone_rmdir(self.remote_rlock if is_reader else self.remote_rwlock)
-        except Exception as e:  # noqa: BLE001
-            warn(f"Could not release remote lock at '{self.remote_lock_root}': {e}")
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, old)
 
     def download_rclone_remote(self):
         log("Downloading remote hash file...")
@@ -335,7 +304,6 @@ class GitRemote:
                         err_quit("No repository to work on!")
                     cmd_git_init(self.rclone_repo_dir)
                 else:
-                    self.acquire_lock(is_reader=False)
                     self.download_rclone_remote()
 
                 # send to local server
@@ -354,7 +322,6 @@ class GitRemote:
                 # checking remote repo exists, and download it
                 if not cmd_rclone_url_exist(self.remote_url, must_contain):
                     err_quit(f"Remote url {self.remote_url} does not exist!")
-                self.acquire_lock(is_reader=True)
                 self.download_rclone_remote()
 
                 # receive from local server
