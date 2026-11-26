@@ -13,6 +13,7 @@
 
 
 import atexit
+import gzip
 import hashlib
 import json
 import os
@@ -214,11 +215,17 @@ def generate_hashes(base_dir: str) -> dict[str, str]:
 
 
 def read_hashes(hash_file: str) -> dict[str, str]:
-    return json.loads(Path(hash_file).read_text())
+    content = Path(hash_file).read_bytes()
+    if not content:
+        return {}
+    if content.startswith(b"\x1f\x8b"):
+        content = gzip.decompress(content)
+    return json.loads(content) if content.strip() else {}
 
 
 def write_hashes(hash_file: str, hashes: dict[str, str]):
-    Path(hash_file).write_text(json.dumps(hashes))
+    content = json.dumps(hashes).encode("utf-8")
+    Path(hash_file).write_bytes(gzip.compress(content))
 
 
 ### GIT REMOTE ###
