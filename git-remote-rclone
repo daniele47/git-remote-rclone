@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -130,7 +131,9 @@ def cmd_rclone_listremotes() -> list[str]:
     ).stdout.splitlines()
 
 
-def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
+def cmd_rclone_ls(
+    remote_url: str, return_lines: bool = True
+) -> list[str] | subprocess.CompletedProcess:
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
     result = cmd(
@@ -139,6 +142,12 @@ def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
         text=True,
         env=env,
     )
+    return result.stdout.splitlines() if return_lines else result
+
+
+def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
+    result = cmd_rclone_ls(remote_url, return_lines=False)
+    assert isinstance(result, subprocess.CompletedProcess)
     if not must_contain.issubset(set(result.stdout.splitlines())):
         if result.returncode == 0:
             err_quit("Remote url is being used by something else!")
@@ -152,6 +161,18 @@ def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
         case _:
             err_quit("Unable to check remote status!")
             return False  # shush linter
+
+
+def cmd_rclone_mkdir(remote_url: str):
+    env = os.environ.copy()
+    env.pop("RCLONE_PROGRESS", None)
+    cmd(["rclone", "mkdir", remote_url], env=env)
+
+
+def cmd_rclone_rmdir(remote_url: str):
+    env = os.environ.copy()
+    env.pop("RCLONE_PROGRESS", None)
+    cmd(["rclone", "rmdir", remote_url], env=env)
 
 
 def cmd_rclone_copy(src: str, dst: str):
@@ -213,6 +234,9 @@ class GitRemote:
         self.remote_name = f"{self.remote_url.split(':')[0]}:"
         self.remote_repo = f"{self.remote_url}/repo"
         self.remote_hash = f"{self.remote_url}/hash"
+        self.remote_lock_root = f"{self.remote_url}/lock"
+        self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
+        self.remote_lock_acquired = False
 
         # local paths
         git_dir = os.environ["GIT_DIR"]
@@ -222,20 +246,42 @@ class GitRemote:
         self.rclone_hash_file = os.path.join(self.rclone_lock_dir, "hash")
         self.local_lock_acquired = False
 
-    def init_resources(self):
+    def init_local_resources(self):
         self.init_resources_run = True
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
         try:
-            Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
+            Path(self.rclone_lock_dir).mkdir()
         except FileExistsError as e:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
         Path(self.rclone_hash_file).write_text("")  # wipe hash file
 
+    def acquire_remote_lock(self):
+        log("Acquiring remote lock...")
+        self.remote_lock_acquired = True
+        cmd_rclone_mkdir(self.remote_lock)
+        locks = cmd_rclone_ls(self.remote_lock_root)
+        assert isinstance(locks, list)
+        if len(locks) != 1:
+            err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
+
     def release_resources(self):
+        logged = False
+
+        def assure_logged(logged) -> bool:
+            if not logged:
+                log("Cleaning up...")
+            return True
+
         if self.local_lock_acquired:
-            log("Cleaning up...")
+            self.local_lock_acquired = False
+            logged = assure_logged(logged)
             shutil.rmtree(self.rclone_lock_dir)
+
+        if self.remote_lock_acquired:
+            self.remote_lock_acquired = False
+            logged = assure_logged(logged)
+            cmd_rclone_rmdir(self.remote_lock)
 
     def download_rclone_remote(self):
         log("Downloading remote hash file...")
@@ -293,8 +339,10 @@ class GitRemote:
                     warn(f"Remote url {self.remote_url} does not exist!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
+                    self.acquire_remote_lock()
                     cmd_git_init(self.rclone_repo_dir)
                 else:
+                    self.acquire_remote_lock()
                     self.download_rclone_remote()
 
                 # send to local server
@@ -313,6 +361,7 @@ class GitRemote:
                 # checking remote repo exists, and download it
                 if not cmd_rclone_url_exist(self.remote_url, must_contain):
                     err_quit(f"Remote url {self.remote_url} does not exist!")
+                self.acquire_remote_lock()
                 self.download_rclone_remote()
 
                 # receive from local server
@@ -339,7 +388,9 @@ if __name__ == "__main__":
 
     git_remote = GitRemote(sys.argv[1], sys.argv[2])
     try:
-        git_remote.init_resources()
+        git_remote.init_local_resources()
         git_remote.communicate()
-    finally:
         git_remote.release_resources()
+    except:
+        git_remote.release_resources()
+        raise
