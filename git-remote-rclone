@@ -12,7 +12,6 @@
 # - or handle it manually using `RCLONE_PASSWORD_COMMAND` to retrieve the password
 
 
-import atexit
 import gzip
 import hashlib
 import json
@@ -155,21 +154,6 @@ def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
             return False  # shush linter
 
 
-def cmd_rclone_ls(remote_url: str) -> list[str]:
-    env = os.environ.copy()
-    env.pop("RCLONE_PROGRESS", None)
-    res = cmd(["rclone", "lsf", remote_url], stdout=subprocess.PIPE, text=True, env=env)
-    return res.stdout.splitlines()
-
-
-def cmd_rclone_mkdir(remote_url: str):
-    cmd(["rclone", "mkdir", remote_url])
-
-
-def cmd_rclone_rmdir(remote_url: str):
-    cmd(["rclone", "rmdir", remote_url])
-
-
 def cmd_rclone_copy(src: str, dst: str):
     cmd(["rclone", "copyto", "--ignore-times", src, dst])
 
@@ -233,18 +217,25 @@ class GitRemote:
         # local paths
         git_dir = os.environ["GIT_DIR"]
         rclone_dir = os.path.realpath(os.path.join(git_dir, "rclone"))
-        rclone_lock_dir = os.path.join(rclone_dir, "lock")
+        self.rclone_lock_dir = os.path.join(rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(rclone_dir, "repo")
-        self.rclone_hash_file = os.path.join(rclone_lock_dir, "hash")
+        self.rclone_hash_file = os.path.join(self.rclone_lock_dir, "hash")
+        self.local_lock_acquired = False
 
-        # initialize files and dirs
+    def init_resources(self):
+        self.init_resources_run = True
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
         try:
-            Path(rclone_lock_dir).mkdir()
+            Path(self.rclone_lock_dir).mkdir()
+            self.local_lock_acquired = True
         except FileExistsError as e:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
         Path(self.rclone_hash_file).write_text("")  # wipe hash file
-        atexit.register(shutil.rmtree, rclone_lock_dir, ignore_errors=True)
+
+    def release_resources(self):
+        if self.local_lock_acquired:
+            log("Cleaning up...")
+            shutil.rmtree(self.rclone_lock_dir)
 
     def download_rclone_remote(self):
         log("Downloading remote hash file...")
@@ -346,4 +337,9 @@ if __name__ == "__main__":
             "secret-tool lookup service rclone-config-password",
         )
 
-    GitRemote(sys.argv[1], sys.argv[2]).communicate()
+    git_remote = GitRemote(sys.argv[1], sys.argv[2])
+    try:
+        git_remote.init_resources()
+        git_remote.communicate()
+    finally:
+        git_remote.release_resources()
