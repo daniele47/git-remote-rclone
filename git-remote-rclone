@@ -184,7 +184,6 @@ def cmd_rclone_copy(src: str, dst: str):
 
 
 def cmd_rclone_sync(src: str, dst: str, file_filter: list[str], logfile: str):
-    Path(logfile).write_text("")
     cmd(
         [
             "rclone",
@@ -268,6 +267,7 @@ class GitRemote:
     def init_local_resources(self):
         self.local_lock_acquired = False
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(self.rclone_log_dir)
         Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
         try:
             Path(self.rclone_lock_dir).mkdir()
