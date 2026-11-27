@@ -184,9 +184,22 @@ def cmd_rclone_copy(src: str, dst: str):
     cmd(["rclone", "copyto", "--ignore-times", src, dst])
 
 
-def cmd_rclone_sync(src: str, dst: str, file_filter: list[str]):
+def cmd_rclone_sync(src: str, dst: str, file_filter: list[str], logfile: str):
+    Path(logfile).write_text("")
     cmd(
-        ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
+        [
+            "rclone",
+            "sync",
+            "--ignore-times",
+            "--filter-from",
+            "-",
+            "--log-file",
+            logfile,
+            "--log-level",
+            "INFO",
+            src,
+            dst,
+        ],
         input="\n".join(f"+ /{path}" for path in file_filter) + "\n- **\n",
         text=True,
     )
@@ -249,10 +262,14 @@ class GitRemote:
         self.rclone_lock_dir = os.path.join(rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(rclone_dir, "repo")
         self.rclone_hash_file = os.path.join(self.rclone_lock_dir, "hash")
-        self.local_lock_acquired = False
+        self.rclone_log_dir = os.path.join(rclone_dir, "log")
+        self.rclone_downlog_file = os.path.join(self.rclone_log_dir, "downloads")
+        self.rclone_uplog_file = os.path.join(self.rclone_log_dir, "uploads")
 
     def init_local_resources(self):
+        self.local_lock_acquired = False
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
         try:
             Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
@@ -305,7 +322,8 @@ class GitRemote:
         else:
             file_diff = list(diff_dicts(hashes, remote_hashes))
             log(f"Downloading remote repo ({len(file_diff)} files differ)...")
-            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
+            logfile = self.rclone_downlog_file
+            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff, logfile)
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
@@ -319,7 +337,8 @@ class GitRemote:
         file_diff = list(diff_dicts(hashes, remote_hashes))
         log(f"Uploading repo to remote ({len(file_diff)} files differ)...")
         # compute hashes
-        cmd_rclone_sync(self.rclone_repo_dir, self.remote_repo, file_diff)
+        logfile = self.rclone_uplog_file
+        cmd_rclone_sync(self.rclone_repo_dir, self.remote_repo, file_diff, logfile)
         # send hash file to remote
         log("Uploading hash to remote...")
         write_hashes(self.rclone_hash_file, hashes)
