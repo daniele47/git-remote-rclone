@@ -34,10 +34,9 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
     clear = "\x1b[0m"
     # detect text color
     match kind:
-        case "none":
-            color = ""
-            prefix = ""
-            clear = ""
+        case "prompt":
+            color = "\x1b[3m"
+            prefix = "[?] "
         case "info":
             color = "\x1b[1;30m"
             prefix = "LOG: "
@@ -76,7 +75,7 @@ def note(msg: str, **kwargs):
 
 
 def question(msg: str) -> bool:
-    log(f"{msg} [y/n] ", "none", end="")
+    log(f"{msg} [y/n] ", "prompt", end="")
     result = cmd(
         ['read answer </dev/tty; [ "$answer" = "y" ]'],
         shell=True,  # we need some shell magic here since git eats stdin and stdout!
@@ -155,7 +154,7 @@ def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
     )
     if not must_contain.issubset(set(result.stdout.splitlines())):
         if result.returncode == 0:
-            err_quit("Remote url is being used by something else!")
+            err_quit("Remote repository is in an invalid state!")
         return False
 
     match result.returncode:
@@ -310,7 +309,7 @@ class GitRemote:
             assert self.remote_lock is not None
             cmd_rclone_rmdir(self.remote_lock)
 
-    def download_rclone_remote(self):
+    def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
         cmd_rclone_copy(self.remote_hash, self.rclone_hash_file)
         hashes = generate_hashes(self.rclone_repo_dir)
@@ -328,8 +327,7 @@ class GitRemote:
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
         # validate files match remote hash
-        if hashes != remote_hashes:
-            err_quit("Downloaded repo files checksums don't match downloaded hash!")
+        return hashes == remote_hashes
 
     def upload_rclone_remote(self):
         hashes = generate_hashes(self.rclone_repo_dir)
@@ -372,7 +370,11 @@ class GitRemote:
                     cmd_git_init(self.rclone_repo_dir)
                 else:
                     self.acquire_remote_lock(False)
-                    self.download_rclone_remote()
+                    if not self.download_rclone_remote():
+                        warn("Downloaded repo doesn't match downloaded hash file!")
+                        if not question("Do you wish to overwrite the remote?"):
+                            err_quit("No valid repository to work on!")
+                        cmd_git_init(self.rclone_repo_dir)
 
                 # send to local server
                 log("Pushing packs into local server...")
@@ -391,6 +393,8 @@ class GitRemote:
                 if not cmd_rclone_url_exist(self.remote_url, must_contain):
                     err_quit(f"Remote url {self.remote_url} does not exist!")
                 self.acquire_remote_lock(True)
+                if not self.download_rclone_remote():
+                    err_quit("Downloaded repo doesn't match downloaded hash file!")
                 self.download_rclone_remote()
 
                 # receive from local server
