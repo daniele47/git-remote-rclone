@@ -321,22 +321,22 @@ class GitRemote:
             note("Skipping download of remote repo as it matches local repo!")
         # delete local file that diff (force rclone sync to resend them)
         else:
+            log("Downloading remote repo files...")
             file_diff = list(diff_dicts(hashes, remote_hashes))
-            log(f"Downloading remote repo ({len(file_diff)} files differ)...")
             logfile = self.rclone_downlog_file
             cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff, logfile)
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
-        # validate files match remote hash
+        # check files match remote hash
         return hashes == remote_hashes
 
     def upload_rclone_remote(self):
+        log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         r = self._repo_dir
         file_diff = [f"{r}/{i}" for i in diff_dicts(hashes, remote_hashes)] + ["hash"]
-        log(f"Uploading repo to remote ({len(file_diff) - 1} files + hash file)...")
         logfile = self.rclone_uplog_file
         write_hashes(self.rclone_hash_file, hashes)
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff, logfile)
