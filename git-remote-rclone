@@ -350,8 +350,6 @@ class GitRemote:
 
         # validate rclone is available and rclone remote is available
         log(f"Validating rclone remote 'rclone::{self.remote_url}'...")
-        if shutil.which("rclone") is None:
-            err_quit("Rclone command is not in PATH!")
         if self.remote_name not in cmd_rclone_listremotes():
             err_quit(f"Unknown rclone remote: {self.remote_name}")
 
@@ -411,6 +409,9 @@ class GitRemote:
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise ValueError("Usage: git-remote-rclone REMOTE_NAME REMOTE_URL")
+
+    if shutil.which("rclone") is None:
+        err_quit("Rclone command is not in PATH!")
 
     # setup default for env vars
     os.environ.setdefault("RCLONE_PROGRESS", "true")
