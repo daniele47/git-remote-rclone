@@ -22,6 +22,12 @@ As such the url will be a directory containing:
 - `hash` : a file that stores the hash of ALL files in the `repo` directory
 - `lock/`: a directory where locks are going to be placed in whilst a git operation is running
 
+Locally, instead the following files are mantained at `.git/rclone/`:
+- `repo/`: the actual server git talks to
+- `lock/`: lock to allow a single git operation at a time. It should never be present outside of when the script is running
+    - NOTE: this repo is also used as the temporary directory for resources that needs to be wiped after script finished executing
+- `log/` : contains various logs for MOST RECENT git operation only. Useful, for example, to see what files where synced to/from the remote
+
 # how to use
 
 - create repository:
