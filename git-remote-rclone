@@ -303,21 +303,12 @@ class GitRemote:
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
-        logged = False
-
-        def assure_logged(logged) -> bool:
-            if not logged:
-                log("Cleaning up...")
-            return True
-
         if self.local_lock_acquired:
             self.local_lock_acquired = False
-            logged = assure_logged(logged)
             shutil.rmtree(self.rclone_lock_dir)
 
         if self.remote_lock_acquired:
             self.remote_lock_acquired = False
-            logged = assure_logged(logged)
             assert self.remote_lock is not None
             cmd_rclone_rmdir(self.remote_lock)
 
@@ -407,7 +398,6 @@ class GitRemote:
                 self.acquire_remote_lock(True)
                 if not self.download_rclone_remote():
                     err_quit("Downloaded repo doesn't match downloaded hash file!")
-                self.download_rclone_remote()
 
                 # receive from local server
                 log("Pulling packs from local server...")
