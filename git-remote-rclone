@@ -277,6 +277,8 @@ class GitRemote:
     def init_local_resources(self):
         self.local_lock_acquired = False
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
+        # make sure shutil not fail only because log directory is missing
+        Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
         shutil.rmtree(self.rclone_log_dir)
         Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
         try:
