@@ -254,11 +254,12 @@ def diff_dicts(d1: dict, d2: dict):
 class GitRemote:
     def __init__(self, git_remote_name: str, remote_url: str):
         self.git_remote_name = git_remote_name
+        self._repo_dir = "repo"
 
         # rclone remote paths
         self.remote_url = remote_url.rstrip("/")
         self.remote_name = f"{self.remote_url.split(':')[0]}:"
-        self.remote_repo = f"{self.remote_url}/repo"
+        self.remote_repo = f"{self.remote_url}/{self._repo_dir}"
         self.remote_hash = f"{self.remote_url}/hash"
         self.remote_lock_root = f"{self.remote_url}/lock"
         self.remote_lock = None
@@ -266,27 +267,25 @@ class GitRemote:
 
         # local paths
         git_dir = os.environ["GIT_DIR"]
-        rclone_dir = os.path.realpath(os.path.join(git_dir, "rclone"))
-        self.rclone_lock_dir = os.path.join(rclone_dir, "lock")
-        self.rclone_repo_dir = os.path.join(rclone_dir, "repo")
-        self.rclone_hash_file = os.path.join(self.rclone_lock_dir, "hash")
-        self.rclone_log_dir = os.path.join(rclone_dir, "log")
+        self.rclone_dir = os.path.realpath(os.path.join(git_dir, "rclone"))
+        self.rclone_lock_dir = os.path.join(self.rclone_dir, "lock")
+        self.rclone_repo_dir = os.path.join(self.rclone_dir, self._repo_dir)
+        self.rclone_hash_file = os.path.join(self.rclone_dir, "hash")
+        self.rclone_log_dir = os.path.join(self.rclone_dir, "log")
         self.rclone_downlog_file = os.path.join(self.rclone_log_dir, "downloads")
         self.rclone_uplog_file = os.path.join(self.rclone_log_dir, "uploads")
 
     def init_local_resources(self):
-        self.local_lock_acquired = False
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
-        # make sure shutil not fail only because log directory is missing
+        if Path(self.rclone_log_dir).exists():
+            shutil.rmtree(self.rclone_log_dir)
         Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
-        shutil.rmtree(self.rclone_log_dir)
-        Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.rclone_hash_file).write_text("")
         try:
             Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
         except FileExistsError as e:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
-        Path(self.rclone_hash_file).write_text("")  # wipe hash file
 
     def acquire_remote_lock(self, is_reader: bool):
         lock_type = "read-only" if is_reader else "read-write"
@@ -304,9 +303,8 @@ class GitRemote:
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
-        if self.local_lock_acquired:
-            self.local_lock_acquired = False
-            shutil.rmtree(self.rclone_lock_dir)
+        Path(self.rclone_hash_file).unlink(missing_ok=True)
+        shutil.rmtree(self.rclone_lock_dir)
 
         if self.remote_lock_acquired:
             self.remote_lock_acquired = False
@@ -336,15 +334,12 @@ class GitRemote:
     def upload_rclone_remote(self):
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
-        file_diff = list(diff_dicts(hashes, remote_hashes))
-        log(f"Uploading repo to remote ({len(file_diff)} files differ)...")
-        # compute hashes
+        r = self._repo_dir
+        file_diff = [f"{r}/{i}" for i in diff_dicts(hashes, remote_hashes)] + ["hash"]
+        log(f"Uploading repo to remote ({len(file_diff) - 1} files + hash file)...")
         logfile = self.rclone_uplog_file
-        cmd_rclone_sync(self.rclone_repo_dir, self.remote_repo, file_diff, logfile)
-        # send hash file to remote
-        log("Uploading hash to remote...")
         write_hashes(self.rclone_hash_file, hashes)
-        cmd_rclone_copy(self.rclone_hash_file, self.remote_hash)
+        cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff, logfile)
 
     def communicate(self):
         must_contain = {"repo/", "hash"}

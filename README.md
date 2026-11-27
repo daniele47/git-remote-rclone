@@ -24,9 +24,9 @@ As such the url will be a directory containing:
 
 Locally, instead the following files are mantained at `.git/rclone/`:
 - `repo/`: the actual server git talks to
-- `lock/`: lock to allow a single git operation at a time. It should never be present outside of when the script is running
-    - NOTE: this repo is also used as the temporary directory for resources that needs to be wiped after script finished executing
 - `log/` : contains various logs for MOST RECENT git operation only. Useful, for example, to see what files where synced to/from the remote
+- `lock/`: lock to allow a single git operation at a time. It should never be present outside of when the script is running
+- `hash` : used to sync hash to the remote, will be deleted after the program quits
 
 # how to use
 
