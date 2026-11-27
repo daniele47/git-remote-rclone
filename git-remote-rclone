@@ -34,6 +34,10 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
     clear = "\x1b[0m"
     # detect text color
     match kind:
+        case "none":
+            color = ""
+            prefix = ""
+            clear = ""
         case "prompt":
             color = "\x1b[3m"
             prefix = "[?] "
@@ -74,14 +78,20 @@ def note(msg: str, **kwargs):
     log(msg, "note", **kwargs)
 
 
-def question(msg: str) -> bool:
-    log(f"{msg} [y/n] ", "prompt", end="")
-    result = cmd(
-        ['read answer </dev/tty; [ "$answer" = "y" ]'],
-        shell=True,  # we need some shell magic here since git eats stdin and stdout!
-        check=False,
+def question(msg: str, timeout_secs: int = 60) -> bool:
+    assert 5 <= timeout_secs <= 600
+    log(f"{msg} [y/n] ({timeout_secs}s timeout --> n) ", "prompt", end="")
+    proc = subprocess.Popen(
+        ['read answer </dev/tty && [ "$answer" = "y" ]'], shell=True
     )
-    return result.returncode == 0
+    try:
+        proc.wait(timeout=timeout_secs)
+        return proc.returncode == 0
+    except subprocess.TimeoutExpired:
+        log("n", "none")
+        proc.kill()
+        proc.wait()
+        return False
 
 
 ### SUBPROCESSES ###
