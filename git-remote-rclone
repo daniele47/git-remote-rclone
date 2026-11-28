@@ -266,21 +266,26 @@ class GitRemote:
         self.remote_lock_acquired = False
 
         # local paths
-        git_dir = os.environ["GIT_DIR"]
-        self.rclone_dir = os.path.realpath(os.path.join(git_dir, "rclone"))
+        git_dir = os.path.realpath(os.environ["GIT_DIR"])
+        self.rclone_dir = os.path.join(git_dir, "rclone", self.git_remote_name)
         self.rclone_lock_dir = os.path.join(self.rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(self.rclone_dir, self._repo_dir)
         self.rclone_hash_file = os.path.join(self.rclone_dir, "hash")
         self.rclone_log_dir = os.path.join(self.rclone_dir, "log")
         self.rclone_downlog_file = os.path.join(self.rclone_log_dir, "downloads")
         self.rclone_uplog_file = os.path.join(self.rclone_log_dir, "uploads")
+        self.local_lock_acquired = False
 
     def init_local_resources(self):
+        for purge in (self.rclone_log_dir, self.rclone_hash_file):
+            purge_path = Path(purge)
+            if purge_path.is_file():
+                purge_path.unlink()
+            elif purge_path.is_dir():
+                shutil.rmtree(purge_path)
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
-        if Path(self.rclone_log_dir).exists():
-            shutil.rmtree(self.rclone_log_dir)
         Path(self.rclone_log_dir).mkdir(parents=True, exist_ok=True)
-        Path(self.rclone_hash_file).write_text("")
+        Path(self.rclone_hash_file).touch()
         try:
             Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
@@ -304,13 +309,15 @@ class GitRemote:
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
-        Path(self.rclone_hash_file).unlink(missing_ok=True)
-        shutil.rmtree(self.rclone_lock_dir)
+        if self.local_lock_acquired:
+            Path(self.rclone_hash_file).unlink(missing_ok=True)
+            shutil.rmtree(self.rclone_lock_dir)
+            self.local_lock_acquired = False
 
         if self.remote_lock_acquired:
-            self.remote_lock_acquired = False
             assert self.remote_lock is not None
             cmd_rclone_rmdir(self.remote_lock)
+            self.remote_lock_acquired = False
 
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")

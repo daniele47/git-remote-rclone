@@ -13,14 +13,6 @@ and only if it acquires the lock, can it actually update the local server with t
 This means 4 rclone operations ALWAYS (1 to validate, 2 to acquire a lock, 1 to eventually release said lock), and then between 1 or 3 more sync/copy
 operations depending on if there is anything to actually update. A total between 5 and 7 rclone operations!
 
-### a note about multiple remotes
-
-THIS SCRIPT ISN'T MEANT TO BE USED WITH MULTIPLE RCLONE REMOTES IN THE SAME REPOSITORY
-
-This is because all of them would share the `.git/rclone` directory, and would end up walking all over each other.
-It techinically would still work (no guarantees there), but it would quickly start losing the ability to skip downloading even when no changes were made.
-As such it is suggested to always have a single rclone remote, and if redundancy is needed, just add push urls instead!
-
 ## how to use
 
 Just install `git-remote-rclone` script anywhere in PATH, and then use `rclone::RCLONE_REMOTE:PATH/TO/DIR` as the url. 
