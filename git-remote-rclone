@@ -294,9 +294,9 @@ class GitRemote:
             self.remote_lock = f"{self.remote_lock_root}/r{secrets.token_urlsafe(32)}"
         else:
             self.remote_lock = f"{self.remote_lock_root}/w{secrets.token_urlsafe(32)}"
-        log(f"Claiming {lock_type} remote lock...")
+        log(f"Requesting {lock_type} remote lock...")
         cmd_rclone_mkdir(self.remote_lock)
-        log("Verifying lock ownership...")
+        log("Confirming remote lock ownership...")
         locks = cmd_rclone_ls(self.remote_lock_root)
         self.remote_lock_acquired = True
         assert isinstance(locks, list)
