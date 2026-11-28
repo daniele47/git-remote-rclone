@@ -128,19 +128,7 @@ def cmd_git_receive_pack(local_server_dir: str):
     cmd(["git-receive-pack", local_server_dir], stdin=None, stdout=None)
 
 
-def cmd_rclone_listremotes() -> list[str]:
-    env = os.environ.copy()
-    env.pop("RCLONE_PROGRESS", None)
-    return cmd(
-        ["rclone", "listremotes"],
-        check=False,
-        stdout=subprocess.PIPE,
-        text=True,
-        env=env,
-    ).stdout.splitlines()
-
-
-def cmd_rclone_ls(remote_url: str) -> list[str]:
+def cmd_rclone_ls(remote_url: str, check: bool = True) -> list[str]:
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
     result = cmd(
@@ -148,53 +136,31 @@ def cmd_rclone_ls(remote_url: str) -> list[str]:
         stdout=subprocess.PIPE,
         text=True,
         env=env,
+        check=check,
     )
     return result.stdout.splitlines()
 
 
-def cmd_rclone_url_exist(remote_url: str, must_contain: set[str]) -> bool:
+def cmd_rclone_mkdir(remote_url: str, check: bool = True):
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
-    result = cmd(
-        ["rclone", "lsf", remote_url],
-        stdout=subprocess.PIPE,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if not must_contain.issubset(set(result.stdout.splitlines())):
-        if result.returncode == 0:
-            err_quit("Remote repository is in an invalid state!")
-        return False
-
-    match result.returncode:
-        case 0:
-            return True
-        case 3:
-            return False
-        case _:
-            err_quit("Unable to check remote status!")
-            return False  # shush linter
+    cmd(["rclone", "mkdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_mkdir(remote_url: str):
+def cmd_rclone_rmdir(remote_url: str, check: bool = True):
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
-    cmd(["rclone", "mkdir", remote_url], env=env)
+    cmd(["rclone", "rmdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_rmdir(remote_url: str):
-    env = os.environ.copy()
-    env.pop("RCLONE_PROGRESS", None)
-    cmd(["rclone", "rmdir", remote_url], env=env)
+def cmd_rclone_copy(src: str, dst: str, check: bool = True) -> int:
+    return cmd(["rclone", "copyto", "--ignore-times", src, dst], check=check).returncode
 
 
-def cmd_rclone_copy(src: str, dst: str):
-    cmd(["rclone", "copyto", "--ignore-times", src, dst])
-
-
-def cmd_rclone_sync(src: str, dst: str, file_filter: list[str], logfile: str):
-    cmd(
+def cmd_rclone_sync(
+    src: str, dst: str, filter: list[str], logfile: str, check: bool = True
+) -> int:
+    return cmd(
         [
             "rclone",
             "sync",
@@ -208,9 +174,10 @@ def cmd_rclone_sync(src: str, dst: str, file_filter: list[str], logfile: str):
             src,
             dst,
         ],
-        input="\n".join(f"+ /{path}" for path in file_filter) + "\n- **\n",
+        input="\n".join(f"+ /{path}" for path in filter) + "\n- **\n",
         text=True,
-    )
+        check=check,
+    ).returncode
 
 
 ### HASH OPERATIONS ###
@@ -317,6 +284,20 @@ class GitRemote:
             cmd_rclone_rmdir(self.remote_lock)
             self.remote_lock_acquired = False
 
+    def premptive_hash_download(self) -> bool:
+        log("Validating url and checking for differences...")
+        code = cmd_rclone_copy(self.remote_hash, self.rclone_hash_file, check=False)
+        match code:
+            case 0:
+                hashes = generate_hashes(self.rclone_repo_dir)
+                remote_hashes = read_hashes(self.rclone_hash_file)
+                return hashes == remote_hashes
+            case 3:
+                return False
+            case _:
+                err_quit("Unable to check remote status!")
+                return False
+
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
         cmd_rclone_copy(self.remote_hash, self.rclone_hash_file)
@@ -348,13 +329,6 @@ class GitRemote:
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff, logfile)
 
     def communicate(self):
-        must_contain = {"repo/", "hash"}
-
-        # validate rclone is available and rclone remote is available
-        log(f"Validating rclone remote 'rclone::{self.remote_url}'...")
-        if self.remote_name not in cmd_rclone_listremotes():
-            err_quit(f"Unknown rclone remote: {self.remote_name}")
-
         # comunicate with git
         assert sys.stdin.readline().split() == ["capabilities"]
         send("connect\n\n")
@@ -365,7 +339,7 @@ class GitRemote:
             # git push operation
             case ["connect", "git-receive-pack"]:
                 # checking remote repo exists, and download or prompt to create it
-                if not cmd_rclone_url_exist(self.remote_url, must_contain):
+                if not self.premptive_hash_download():
                     warn(f"Remote url {self.remote_url} does not exist!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
@@ -393,7 +367,7 @@ class GitRemote:
             # git pull operation
             case ["connect", "git-upload-pack"]:
                 # checking remote repo exists, and download it
-                if not cmd_rclone_url_exist(self.remote_url, must_contain):
+                if not self.premptive_hash_download():
                     err_quit(f"Remote url {self.remote_url} does not exist!")
                 self.acquire_remote_lock(True)
                 if not self.download_rclone_remote():
