@@ -284,19 +284,19 @@ class GitRemote:
             cmd_rclone_rmdir(self.remote_lock)
             self.remote_lock_acquired = False
 
-    def premptive_hash_download(self) -> bool:
+    def premptive_hash_download(self) -> list[bool]:
         log("Validating url and checking for differences...")
         code = cmd_rclone_copy(self.remote_hash, self.rclone_hash_file, check=False)
         match code:
             case 0:
                 hashes = generate_hashes(self.rclone_repo_dir)
                 remote_hashes = read_hashes(self.rclone_hash_file)
-                return hashes == remote_hashes
+                return [True, hashes == remote_hashes]
             case 3:
-                return False
+                return [False]
             case _:
                 err_quit("Unable to check remote status!")
-                return False
+                return [False]
 
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
@@ -366,12 +366,15 @@ class GitRemote:
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
-                # checking remote repo exists, and download it
-                if not self.premptive_hash_download():
+                preemptive_check = self.premptive_hash_download()
+                if not preemptive_check[0]:  # invalid url
                     err_quit(f"Remote url {self.remote_url} does not exist!")
-                self.acquire_remote_lock(True)
-                if not self.download_rclone_remote():
-                    err_quit("Downloaded repo doesn't match downloaded hash file!")
+                elif not preemptive_check[1]:  # valid url, there are changes
+                    self.acquire_remote_lock(True)
+                    if not self.download_rclone_remote():
+                        err_quit("Downloaded repo doesn't match downloaded hash file!")
+                else:  # valid url, no changes
+                    note("Skipping download of remote repo as it matches local repo!")
 
                 # receive from local server
                 log("Pulling packs from local server...")
