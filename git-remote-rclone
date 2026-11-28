@@ -153,10 +153,6 @@ def cmd_rclone_rmdir(remote_url: str, check: bool = True):
     cmd(["rclone", "rmdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_copy(src: str, dst: str, check: bool = True) -> int:
-    return cmd(["rclone", "copyto", "--ignore-times", src, dst], check=check).returncode
-
-
 def cmd_rclone_sync(src: str, dst: str, filter: list[str], check: bool = True) -> int:
     return cmd(
         ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
@@ -279,7 +275,9 @@ class GitRemote:
 
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
-        cmd_rclone_copy(self.remote_hash, self.rclone_hash_file)
+        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
+        if code != 0:
+            return False
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
@@ -289,7 +287,9 @@ class GitRemote:
         else:
             log("Downloading remote repo files...")
             file_diff = list(diff_dicts(hashes, remote_hashes))
-            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
+            code = cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
+            if code != 0:
+                return False
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
