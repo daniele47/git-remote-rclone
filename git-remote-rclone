@@ -288,6 +288,7 @@ class GitRemote:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
 
     def acquire_remote_lock(self, is_reader: bool):
+        assert not self.remote_lock_acquired
         lock_type = "read-only" if is_reader else "read-write"
         if is_reader:
             self.remote_lock = f"{self.remote_lock_root}/r{secrets.token_urlsafe(32)}"
