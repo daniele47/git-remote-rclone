@@ -2,12 +2,34 @@
 
 Allow using rclone as a git remote by "cheating" and doing all server operations locally, to then just sync the local server onto the rclone remote
 
-# how to use
+### a note about script performance
+
+THIS SCRIPT IS NOTICEABLY SLOWER THEN ACTUAL GIT REMOTES!
+
+This is because all operations have to happen locally, without any cooperation from the server. 
+As such, the client needs to validate the remote url is valid, it needs to acquire a lock on the remote (done via rclone `mkdir` + `ls` commands),
+and only if it acquires the lock, can it actually update the local server with the one on the remote, and then eventually push to the remote if needed.
+
+This means 4 rclone operations ALWAYS (1 to validate, 2 to acquire a lock, 1 to eventually release said lock), and then between 1 or 3 more sync/copy
+operations depending on if there is anything to actually update. A total between 5 and 7 rclone operations!
+
+### a note about multiple remotes
+
+THIS SCRIPT ISN'T MEANT TO BE USED WITH MULTIPLE RCLONE REMOTES IN THE SAME REPOSITORY
+
+This is because all of them would share the `.git/rclone` directory, and would end up walking all over each other.
+It techinically would still work (no guarantees there), but it would quickly start losing the ability to skip downloading even when no changes were made.
+As such it is suggested to always have a single rclone remote, and if redundancy is needed, just add push urls instead!
+
+## how to use
 
 Just install `git-remote-rclone` script anywhere in PATH, and then use `rclone::RCLONE_REMOTE:PATH/TO/DIR` as the url. 
 Git will just treat it as if it was a normal remote.
 
-# how it works
+- create repository: just `git push` and if repo doesn't exist, the script will prompt to create it
+- delete repository: no way to handle that via git, just manually run `rclone purge RCLONE_REMOTE:PATH/TO/DIR`
+
+## how it works
 
 The script is very simple and doesn't reimplement any git internals. It just uses a local directory as the actual server,
 and then syncs that server with the rclone remote.
@@ -27,11 +49,3 @@ Locally, instead the following files are mantained at `.git/rclone/`:
 - `log/` : contains various logs for MOST RECENT git operation only. Useful, for example, to see what files where synced to/from the remote
 - `lock/`: lock to allow a single git operation at a time. It should never be present outside of when the script is running
 - `hash` : used to sync hash to the remote, will be deleted after the program quits
-
-# how to use
-
-- create repository:
-    - just `git push` and if repo doesn't exist, the script will prompt to create it
-
-- delete repository:
-    - no way to handle that via git, just manually run `rclone purge RCLONE_REMOTE:PATH/TO/DIR`
