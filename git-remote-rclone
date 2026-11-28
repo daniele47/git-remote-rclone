@@ -304,8 +304,9 @@ class GitRemote:
         log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
-        file_diff = [f"repo/{i}" for i in diff_dicts(hashes, remote_hashes)] + ["hash"]
+        file_diff = [f"repo/{i}" for i in diff_dicts(hashes, remote_hashes)] + ["hash", "hash2"]
         write_hashes(self.rclone_hash_file, hashes)
+        Path(self.rclone_hash2_file).write_text(file_hash(self.rclone_hash_file))
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
 
     def communicate(self):

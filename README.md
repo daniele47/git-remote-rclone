@@ -13,6 +13,9 @@ and only if it acquires the lock, can it actually update the local server with t
 This means 4 rclone operations ALWAYS (1 to validate, 2 to acquire a lock, 1 to eventually release said lock), and then between 1 or 3 more sync/copy
 operations depending on if there is anything to actually update. A total between 5 and 7 rclone operations!
 
+Although this has now been mitigated in the happy case where the local version and the remote version are already the same, via the introduction of a
+second hash file that will be downloaded skipping all locks. So now in the happy case, a single rclone operation is required!
+
 ## how to use
 
 Just install `git-remote-rclone` script anywhere in PATH, and then use `rclone::RCLONE_REMOTE:PATH/TO/DIR` as the url. 
@@ -30,6 +33,9 @@ It also tracks the hash of all files in the repo to check file integrity and to 
 not working universally across all backends. This allows partial transfers, as only files with different checksum will be copied.
 
 It also uses very simple read-only and read-write lock directories on the remote to avoid race conditions.
+
+To speed things up in the happy case where no modifications where made, a second hash file has been introduced. This contains the hash of the
+actual hash file, and will be downloaded first, WITHOUT acquiring any locks, and will be used ONLY to test if anything changed relative to current repo!
 
 As such the url will be a directory containing:
 - `repo/`: 1-1 the git directory of the local server (kept at `.git/rclone`, to allow partial transfers across git operations)
