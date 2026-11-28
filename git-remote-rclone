@@ -174,7 +174,8 @@ def file_hash(path: str) -> str:
 def generate_hashes(base_dir: str) -> dict[str, str]:
     hashes = {}
     for root, dirs, files in os.walk(base_dir):
-        for filename in files:
+        dirs.sort()
+        for filename in sorted(files):
             filepath = os.path.join(root, filename)
             relpath = os.path.relpath(filepath, base_dir)
             hashes[relpath] = file_hash(filepath)
@@ -191,8 +192,10 @@ def read_hashes(hash_file: str) -> dict[str, str]:
 
 
 def write_hashes(hash_file: str, hashes: dict[str, str]):
-    content = json.dumps(hashes).encode("utf-8")
-    Path(hash_file).write_bytes(gzip.compress(content))
+    content = json.dumps(
+        hashes, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    Path(hash_file).write_bytes(gzip.compress(content, mtime=0))
 
 
 def diff_dicts(d1: dict, d2: dict):
@@ -208,6 +211,7 @@ class GitRemote:
         self.remote_url = remote_url.rstrip("/")
         self.remote_repo = f"{self.remote_url}/repo"
         self.remote_hash = f"{self.remote_url}/hash"
+        self.remote_hash2 = f"{self.remote_url}/hash2"
         self.remote_lock_root = f"{self.remote_url}/lock"
         self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
         self.remote_lock_acquired = False
@@ -218,16 +222,13 @@ class GitRemote:
         self.rclone_lock_dir = os.path.join(self.rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(self.rclone_dir, "repo")
         self.rclone_hash_file = os.path.join(self.rclone_dir, "hash")
+        self.rclone_hash2_file = os.path.join(self.rclone_dir, "hash2")
         self.local_lock_acquired = False
 
     def init_local_resources(self):
-        purge_path = Path(self.rclone_hash_file)
-        if purge_path.is_file():
-            purge_path.unlink()
-        elif purge_path.is_dir():
-            shutil.rmtree(purge_path)
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
         Path(self.rclone_hash_file).touch()
+        Path(self.rclone_hash2_file).touch()
         try:
             Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
@@ -261,12 +262,15 @@ class GitRemote:
 
     def premptive_hash_download(self) -> list[bool]:
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
-        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
+        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash2"], check=False)
         match code:
             case 0:
                 hashes = generate_hashes(self.rclone_repo_dir)
-                remote_hashes = read_hashes(self.rclone_hash_file)
-                return [True, hashes == remote_hashes]
+                write_hashes(self.rclone_hash_file, hashes)
+                local_hash2 = file_hash(self.rclone_hash_file)
+                Path(self.rclone_hash2_file).touch()
+                remote_hash2 = Path(self.rclone_hash2_file).read_text()
+                return [True, local_hash2.strip() == remote_hash2.strip()]
             case 3:
                 return [False]
             case _:

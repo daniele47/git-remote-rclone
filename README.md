@@ -33,11 +33,13 @@ It also uses very simple read-only and read-write lock directories on the remote
 
 As such the url will be a directory containing:
 - `repo/`: 1-1 the git directory of the local server (kept at `.git/rclone`, to allow partial transfers across git operations)
-- `hash` : a file that stores the hash of ALL files in the `repo` directory
 - `lock/`: a directory where locks are going to be placed in whilst a git operation is running
+- `hash` : a file that stores the hash of ALL files in the `repo` directory
+- `hash2`: a file that stores the hash of the `hash` file
 
 Locally, instead the following files are mantained at `.git/rclone/`:
 - `repo/`: the actual server git talks to
 - `log/` : contains various logs for MOST RECENT git operation only. Useful, for example, to see what files where synced to/from the remote
 - `lock/`: lock to allow a single git operation at a time. It should never be present outside of when the script is running
 - `hash` : used to sync hash to the remote, will be deleted after the program quits
+- `hash2`: a file that stores the hash of the `hash` file
