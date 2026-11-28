@@ -262,7 +262,7 @@ class GitRemote:
         self.remote_repo = f"{self.remote_url}/{self._repo_dir}"
         self.remote_hash = f"{self.remote_url}/hash"
         self.remote_lock_root = f"{self.remote_url}/lock"
-        self.remote_lock = None
+        self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
         self.remote_lock_acquired = False
 
         # local paths
@@ -293,19 +293,17 @@ class GitRemote:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
 
     def acquire_remote_lock(self, is_reader: bool):
-        assert not self.remote_lock_acquired
+        if self.remote_lock_acquired:
+            return
         lock_type = "read-only" if is_reader else "read-write"
-        if is_reader:
-            self.remote_lock = f"{self.remote_lock_root}/r{secrets.token_urlsafe(32)}"
-        else:
-            self.remote_lock = f"{self.remote_lock_root}/w{secrets.token_urlsafe(32)}"
+        self.remote_lock += "_r" if is_reader else "_w"
         log(f"Requesting {lock_type} remote lock...")
         cmd_rclone_mkdir(self.remote_lock)
         log("Confirming remote lock ownership...")
         locks = cmd_rclone_ls(self.remote_lock_root)
         self.remote_lock_acquired = True
         assert isinstance(locks, list)
-        if len(locks) != 1 and any(s.startswith("w") for s in locks):
+        if len(locks) != 1 and any(s.endswith("w") for s in locks):
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
