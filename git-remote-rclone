@@ -260,7 +260,7 @@ class GitRemote:
             self.remote_lock_acquired = False
 
     def premptive_hash_download(self) -> list[bool]:
-        log("Validating url and checking for differences...")
+        log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
         match code:
             case 0:
@@ -314,20 +314,21 @@ class GitRemote:
         match line.split():
             # git push operation
             case ["connect", "git-receive-pack"]:
-                # checking remote repo exists, and download or prompt to create it
-                if not self.premptive_hash_download():
+                preemptive_check = self.premptive_hash_download()
+                if not preemptive_check[0]:  # missing repo
                     warn(f"Remote url {self.remote_url} does not exist!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
-                    self.acquire_remote_lock(False)
                     cmd_git_init(self.rclone_repo_dir)
-                else:
+                elif not preemptive_check[1]:  # valid repo, there are changes
                     self.acquire_remote_lock(False)
                     if not self.download_rclone_remote():
                         warn("Downloaded repo doesn't match downloaded hash file!")
                         if not question("Do you wish to overwrite the remote?"):
                             err_quit("No valid repository to work on!")
                         cmd_git_init(self.rclone_repo_dir)
+                else:  # valid repo, no changes
+                    note("Skipping download of remote repo as it matches local repo!")
 
                 # send to local server
                 log("Pushing packs into local server...")
@@ -338,18 +339,19 @@ class GitRemote:
                 # upload to remote if refs changed
                 if prev_refs == after_refs:
                     note("Refs did not change, early quitting!", exit_code=0)
+                self.acquire_remote_lock(False)
                 self.upload_rclone_remote()
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
                 preemptive_check = self.premptive_hash_download()
-                if not preemptive_check[0]:  # invalid url
+                if not preemptive_check[0]:  # missing repo
                     err_quit(f"Remote url {self.remote_url} does not exist!")
-                elif not preemptive_check[1]:  # valid url, there are changes
+                elif not preemptive_check[1]:  # valid repo, there are changes
                     self.acquire_remote_lock(True)
                     if not self.download_rclone_remote():
                         err_quit("Downloaded repo doesn't match downloaded hash file!")
-                else:  # valid url, no changes
+                else:  # valid repo, no changes
                     note("Skipping download of remote repo as it matches local repo!")
 
                 # receive from local server
