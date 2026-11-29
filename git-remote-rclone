@@ -224,9 +224,20 @@ class GitRemote:
         self.local_lock_acquired = False
 
     def init_local_resources(self):
+        # safe cleanup
+        if Path(self.rclone_repo_dir).is_file():
+            Path(self.rclone_repo_dir).unlink()
+        if Path(self.rclone_hash_file).is_dir():
+            shutil.rmtree(self.rclone_hash_file)
+        if Path(self.rclone_hash2_file).is_dir():
+            shutil.rmtree(self.rclone_hash2_file)
+        if Path(self.rclone_lock_dir).is_file():
+            Path(self.rclone_lock_dir).unlink()
+        # safe init files and dirs
         Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
         Path(self.rclone_hash_file).touch()
         Path(self.rclone_hash2_file).touch()
+        # acquire local lock
         try:
             Path(self.rclone_lock_dir).mkdir()
             self.local_lock_acquired = True
@@ -234,20 +245,28 @@ class GitRemote:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
 
     def acquire_remote_lock(self, is_reader: bool):
+        # don't double lock
         if self.remote_lock_acquired:
+            # make sure lock isn't requested of different type
+            assert self.remote_lock.endswith("r" if is_reader else "w")
             return
+        # init variables
         lock_type = "read-only" if is_reader else "read-write"
-        self.remote_lock += "_r" if is_reader else "_w"
+        self.remote_lock += "r" if is_reader else "w"
+        # mkdir = request lock (this way other processes can SEE it)
         log(f"Requesting {lock_type} remote lock...")
+        self.remote_lock_acquired = True  # instantly set so cleanup happens
         cmd_rclone_mkdir(self.remote_lock)
+        # ls = conferm lock isn't conflicting with anyone else
         log("Confirming remote lock ownership...")
         locks = cmd_rclone_ls(self.remote_lock_root)
-        self.remote_lock_acquired = True
-        assert isinstance(locks, list)
-        if len(locks) != 1 and any(s.endswith("w") for s in locks):
+        # allow either a single writer, or endless readers!
+        all_readers = all(s.endswith("r") for s in locks)
+        if len(locks) == 0 or (len(locks) > 1 and not all_readers):
             err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
 
     def release_resources(self):
+        # clean everything that doesn't need to persist though runs
         if self.local_lock_acquired:
             for pstr in (
                 self.rclone_hash_file,
@@ -261,8 +280,8 @@ class GitRemote:
                     path.unlink()
             self.local_lock_acquired = False
 
+        # wipe remote lock
         if self.remote_lock_acquired:
-            assert self.remote_lock is not None
             cmd_rclone_rmdir(self.remote_lock, check=False)
             self.remote_lock_acquired = False
 
