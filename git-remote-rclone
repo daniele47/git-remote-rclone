@@ -309,7 +309,7 @@ class GitRemote:
             cmd_rclone_rmdir(self.remote_lock, check=False)
             self.remote_lock_acquired = False
 
-    def premptive_hash_download(self) -> bool | None:
+    def premptive_hash_download(self) -> tuple[bool | None, str]:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         files = [self.name_hash2]
@@ -319,19 +319,20 @@ class GitRemote:
             case 0:
                 # hash2 is a sentinel file to decide wheter repo is valid
                 if not Path(self.local_hash2_file).is_file():
-                    return None
+                    return None, f"missing repo directory at {self.remote_repo}"
                 # compute hash2 against locally computed hash2 to check for updates
                 hashes = generate_hashes(self.local_repo_dir)
                 write_hashes(self.local_hash_file, hashes)
                 local_hash2 = file_hash(self.local_hash_file)
                 remote_hash2 = Path(self.local_hash2_file).read_text()
-                return local_hash2 == remote_hash2
+                return local_hash2 == remote_hash2, ""
             # sync failed for missing remote url
             case 3:
-                return None
+                return None, f"missing sentinel file at '{self.remote_hash2}'"
             # download failed for unknown reasons
             case _:
                 err_quit("Unable to check remote status!")
+                assert False
 
     def download_rclone_remote(self) -> tuple[bool, str]:
         # download hash file
@@ -393,7 +394,8 @@ class GitRemote:
         match line.split():
             # git push operation
             case ["connect", "git-receive-pack"]:
-                match self.premptive_hash_download():
+                ok, msg = self.premptive_hash_download()
+                match ok:
                     # valid and matching repo
                     case True:
                         note("Remote repo already matches local repo!")
@@ -406,8 +408,7 @@ class GitRemote:
                             self.init_remote_prompt()
                     # invalid repo
                     case None:
-                        err = f"missing sentinel file at '{self.remote_hash2}'"
-                        warn(f"Remore repo is invalid: {err}!")
+                        warn(f"Remore repo is invalid: {msg}!")
                         self.init_remote_prompt()
 
                 # send to local server
@@ -424,7 +425,8 @@ class GitRemote:
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
-                match self.premptive_hash_download():
+                ok, msg = self.premptive_hash_download()
+                match ok:
                     # valid and matching repo
                     case True:
                         note("Remote repo already matches local repo!")
@@ -436,8 +438,7 @@ class GitRemote:
                             err_quit(f"Remore repo is invalid: {msg}!")
                     # invalid repo
                     case None:
-                        err = f"missing sentinel file at '{self.remote_hash2}'"
-                        err_quit(f"Remore repo is invalid: {err}!")
+                        err_quit(f"Remore repo is invalid: {msg}!")
 
                 # receive from local server
                 log("Pulling packs from local server...")
