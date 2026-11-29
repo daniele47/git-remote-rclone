@@ -268,23 +268,23 @@ class GitRemote:
             cmd_rclone_rmdir(self.remote_lock)
             self.remote_lock_acquired = False
 
-    def premptive_hash_download(self) -> list[bool]:
+    def premptive_hash_download(self) -> bool | None:
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash2"], check=False)
         match code:
             case 0:
                 if not Path(self.rclone_hash2_file).is_file():
-                    return [False]
+                    return None
                 hashes = generate_hashes(self.rclone_repo_dir)
                 write_hashes(self.rclone_hash_file, hashes)
                 local_hash2 = file_hash(self.rclone_hash_file)
                 remote_hash2 = Path(self.rclone_hash2_file).read_text()
-                return [True, local_hash2.strip() == remote_hash2.strip()]
+                return local_hash2.strip() == remote_hash2.strip()
             case 3:
-                return [False]
+                return None
             case _:
                 err_quit("Unable to check remote status!")
-                return [False]
+                return None
 
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
@@ -330,12 +330,12 @@ class GitRemote:
             # git push operation
             case ["connect", "git-receive-pack"]:
                 preemptive_check = self.premptive_hash_download()
-                if not preemptive_check[0]:  # missing repo
+                if preemptive_check is None:  # missing repo
                     warn(f"Remote url {self.remote_url} is not a valid repo!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
                     cmd_git_init(self.rclone_repo_dir)
-                elif not preemptive_check[1]:  # valid repo, there are changes
+                elif not preemptive_check:  # valid repo, there are changes
                     self.acquire_remote_lock(False)
                     if not self.download_rclone_remote():
                         warn(f"Remote url {self.remote_url} is not a valid repo!")
@@ -360,9 +360,9 @@ class GitRemote:
             # git pull operation
             case ["connect", "git-upload-pack"]:
                 preemptive_check = self.premptive_hash_download()
-                if not preemptive_check[0]:  # missing repo
+                if preemptive_check is None:  # missing repo
                     err_quit(f"Remote url {self.remote_url} is not a valid repo!")
-                elif not preemptive_check[1]:  # valid repo, there are changes
+                elif not preemptive_check:  # valid repo, there are changes
                     self.acquire_remote_lock(True)
                     if not self.download_rclone_remote():
                         err_quit(f"Remote url {self.remote_url} is not a valid repo!")
