@@ -263,7 +263,7 @@ class GitRemote:
 
         if self.remote_lock_acquired:
             assert self.remote_lock is not None
-            cmd_rclone_rmdir(self.remote_lock)
+            cmd_rclone_rmdir(self.remote_lock, check=False)
             self.remote_lock_acquired = False
 
     def premptive_hash_download(self) -> bool | None:
@@ -284,11 +284,13 @@ class GitRemote:
                 err_quit("Unable to check remote status!")
                 return None
 
-    def download_rclone_remote(self) -> bool:
+    def download_rclone_remote(self) -> tuple[bool, str]:
         log("Downloading remote hash file...")
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
-        if code != 0 or not Path(self.rclone_hash_file).is_file():
-            return False
+        if code != 0 and code != 3:
+            err_quit("Unable to check remote status!")
+        if not Path(self.rclone_hash_file).is_file():
+            return (False, "missing hash file")
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
@@ -298,14 +300,21 @@ class GitRemote:
         else:
             log("Downloading remote repo files...")
             file_diff = list(diff_dicts(hashes, remote_hashes))
-            code = cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
-            if code != 0:
-                return False
+            code = cmd_rclone_sync(
+                self.remote_repo, self.rclone_repo_dir, file_diff, check=False
+            )
+            if code == 3:
+                return (False, "missing repo directory")
+            elif code != 0:
+                err_quit("Unable to check remote status!")
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
         # check files match remote hash
-        return hashes == remote_hashes
+        return (
+            hashes == remote_hashes,
+            "downloaded repo doesn't match downloaded hash",
+        )
 
     def upload_rclone_remote(self):
         log("Uploading repo and hash files to remote...")
@@ -335,8 +344,8 @@ class GitRemote:
                     cmd_git_init(self.rclone_repo_dir)
                 elif not preemptive_check:  # valid repo, there are changes
                     self.acquire_remote_lock(False)
-                    if not self.download_rclone_remote():
-                        warn(f"Remote url {self.remote_url} is not a valid repo!")
+                    if (res := self.download_rclone_remote()) and not res[0]:
+                        warn(f"Remote repo {self.remote_url} is invalid: {res[1]}!")
                         if not question("Do you wish to overwrite the remote?"):
                             err_quit("No valid repository to work on!")
                         cmd_git_init(self.rclone_repo_dir)
@@ -362,8 +371,8 @@ class GitRemote:
                     err_quit(f"Remote url {self.remote_url} is not a valid repo!")
                 elif not preemptive_check:  # valid repo, there are changes
                     self.acquire_remote_lock(True)
-                    if not self.download_rclone_remote():
-                        err_quit(f"Remote url {self.remote_url} is not a valid repo!")
+                    if (res := self.download_rclone_remote()) and not res[0]:
+                        err_quit(f"Remote repo {self.remote_url} is invalid: {res[1]}!")
                 else:  # valid repo, no changes
                     note("Skipping download of remote repo as it matches local repo!")
 
