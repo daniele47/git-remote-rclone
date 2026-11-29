@@ -16,6 +16,13 @@ operations depending on if there is anything to actually update. A total between
 Although this has now been mitigated in the happy case where the local version and the remote version are already the same, via the introduction of a
 second hash file that will be downloaded skipping all locks. So now in the happy case, a single rclone operation is required!
 
+### a note about storage cost
+
+EVERY NEW REMOTE HAS ITS OWN LOCALLY CACHED REPO. 
+
+This means that if a repository has 2 rclone remote, this will be around 2x the size of the .git folder in storage cost!
+This is unavoidable, as this is what allows partial transfers to functions in the first place!
+
 ## how to use
 
 Just install `git-remote-rclone` script anywhere in PATH, and then use `rclone::RCLONE_REMOTE:PATH/TO/DIR` as the url. 

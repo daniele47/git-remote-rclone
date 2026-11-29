@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 
 ### COMUNICATION ###
@@ -257,7 +258,9 @@ class GitRemote:
 
         # local paths
         git_dir = os.path.realpath(os.environ["GIT_DIR"])
-        self.rclone_dir = os.path.join(git_dir, "rclone", self.git_remote_name)
+        sname = quote(self.git_remote_name, safe=":._-")
+        surl = quote(self.remote_url, safe=":._-")
+        self.rclone_dir = os.path.join(git_dir, "rclone", sname, surl)
         self.rclone_lock_dir = os.path.join(self.rclone_dir, "lock")
         self.rclone_repo_dir = os.path.join(self.rclone_dir, "repo")
         self.rclone_hash_file = os.path.join(self.rclone_dir, "hash")
