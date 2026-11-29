@@ -120,6 +120,24 @@ def cmd_git_refs(git_dir: str) -> str:
     ).stdout.strip()
 
 
+def cmd_git_validate(git_dir: str) -> bool:
+    p = Path(git_dir)
+    if not p.is_dir():
+        return False
+    (p / "refs").mkdir(exist_ok=True)
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    res = cmd(
+        ["git", "fsck", "--full", "--strict", "--no-progress"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+        env=env,
+        cwd=git_dir,
+    )
+    return res.returncode == 0
+
+
 def cmd_git_upload_pack(local_server_dir: str):
     cmd(["git-upload-pack", local_server_dir], stdin=None, stdout=None)
 
@@ -315,28 +333,28 @@ class GitRemote:
             case _:
                 err_quit("Unable to check remote status!")
 
-    def download_rclone_remote(self) -> tuple[bool, str]:
-        # download hash file (can be missing, will fail the validity check!)
+    def download_rclone_remote(self) -> str | None:
+        # download hash file
         log("Downloading remote hash file...")
-        cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"])
+        cmd_rclone_sync(self.remote_url, self.rclone_dir, [self.name_hash])
+        # compare downloaded hash file against computed locally hash file
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
         if hashes == remote_hashes:
             note("Skipping download of remote repo as it matches local repo!")
-        # delete local file that diff (force rclone sync to resend them)
+        # sync only files that differ
         else:
             log("Downloading remote repo files...")
-            file_diff = list(diff_dicts(hashes, remote_hashes))
-            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
-            # rclone might drop empty refs dir
-            (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
+            file_diff = diff_dicts(hashes, remote_hashes)
+            file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
+            cmd_rclone_sync(self.remote_url, self.rclone_dir, file_diff)
             hashes = generate_hashes(self.rclone_repo_dir)
+        # validate downloaded git repo functions
+        if not cmd_git_validate(self.rclone_repo_dir):
+            return "remote git repo is broken"
         # check files match remote hash
-        return (
-            hashes == remote_hashes,
-            "downloaded repo doesn't match downloaded hash",
-        )
+        return None if hashes == remote_hashes else "repo doesn't match hash"
 
     def upload_rclone_remote(self):
         log("Uploading repo and hash files to remote...")
