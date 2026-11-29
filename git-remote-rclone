@@ -286,30 +286,31 @@ class GitRemote:
             self.remote_lock_acquired = False
 
     def premptive_hash_download(self) -> bool | None:
+        # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash2"], check=False)
         match code:
+            # sync successfull
             case 0:
+                # hash2 is a sentinel file to decide wheter repo is valid
                 if not Path(self.rclone_hash2_file).is_file():
                     return None
+                # compute hash2 against locally computed hash2 to check for updates
                 hashes = generate_hashes(self.rclone_repo_dir)
                 write_hashes(self.rclone_hash_file, hashes)
                 local_hash2 = file_hash(self.rclone_hash_file)
                 remote_hash2 = Path(self.rclone_hash2_file).read_text()
                 return local_hash2.strip() == remote_hash2.strip()
+            # sync failed for missing remote url
             case 3:
                 return None
+            # download failed for unknown reasons
             case _:
                 err_quit("Unable to check remote status!")
-                return None
 
     def download_rclone_remote(self) -> tuple[bool, str]:
         log("Downloading remote hash file...")
-        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
-        if code != 0 and code != 3:
-            err_quit("Unable to check remote status!")
-        if not Path(self.rclone_hash_file).is_file():
-            return (False, "missing hash file")
+        cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"])
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
@@ -319,13 +320,7 @@ class GitRemote:
         else:
             log("Downloading remote repo files...")
             file_diff = list(diff_dicts(hashes, remote_hashes))
-            code = cmd_rclone_sync(
-                self.remote_repo, self.rclone_repo_dir, file_diff, check=False
-            )
-            if code == 3:
-                return (False, "missing repo directory")
-            elif code != 0:
-                err_quit("Unable to check remote status!")
+            cmd_rclone_sync(self.remote_repo, self.rclone_repo_dir, file_diff)
             # rclone might drop empty refs dir
             (Path(self.rclone_repo_dir) / "refs").mkdir(exist_ok=True)
             hashes = generate_hashes(self.rclone_repo_dir)
