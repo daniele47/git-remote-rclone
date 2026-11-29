@@ -203,12 +203,18 @@ class GitRemote:
     def __init__(self, git_remote_name: str, remote_url: str):
         self.git_remote_name = git_remote_name
 
+        # file names
+        self.name_repo = "repo"
+        self.name_hash = "hash"
+        self.name_hash2 = "hash2"
+        self.name_lock = "lock"
+
         # rclone remote paths
         self.remote_url = remote_url.rstrip("/")
-        self.remote_repo = f"{self.remote_url}/repo"
-        self.remote_hash = f"{self.remote_url}/hash"
-        self.remote_hash2 = f"{self.remote_url}/hash2"
-        self.remote_lock_root = f"{self.remote_url}/lock"
+        self.remote_repo = f"{self.remote_url}/{self.name_repo}"
+        self.remote_hash = f"{self.remote_url}/{self.name_hash}"
+        self.remote_hash2 = f"{self.remote_url}/{self.name_hash2}"
+        self.remote_lock_root = f"{self.remote_url}/{self.name_lock}"
         self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
         self.remote_lock_acquired = False
 
@@ -217,10 +223,10 @@ class GitRemote:
         sname = quote(self.git_remote_name, safe=":._-")
         surl = quote(self.remote_url, safe=":._-")
         self.rclone_dir = os.path.join(git_dir, "rclone", sname, surl)
-        self.rclone_lock_dir = os.path.join(self.rclone_dir, "lock")
-        self.rclone_repo_dir = os.path.join(self.rclone_dir, "repo")
-        self.rclone_hash_file = os.path.join(self.rclone_dir, "hash")
-        self.rclone_hash2_file = os.path.join(self.rclone_dir, "hash2")
+        self.rclone_repo_dir = os.path.join(self.rclone_dir, self.name_repo)
+        self.rclone_hash_file = os.path.join(self.rclone_dir, self.name_hash)
+        self.rclone_hash2_file = os.path.join(self.rclone_dir, self.name_hash2)
+        self.rclone_lock_dir = os.path.join(self.rclone_dir, self.name_lock)
         self.local_lock_acquired = False
 
     def init_local_resources(self):
@@ -288,7 +294,8 @@ class GitRemote:
     def premptive_hash_download(self) -> bool | None:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
-        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash2"], check=False)
+        files = [self.name_hash2]
+        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, files, check=False)
         match code:
             # sync successfull
             case 0:
@@ -309,6 +316,7 @@ class GitRemote:
                 err_quit("Unable to check remote status!")
 
     def download_rclone_remote(self) -> tuple[bool, str]:
+        # download hash file (can be missing, will fail the validity check!)
         log("Downloading remote hash file...")
         cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"])
         hashes = generate_hashes(self.rclone_repo_dir)
