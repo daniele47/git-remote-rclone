@@ -357,13 +357,17 @@ class GitRemote:
         return None if hashes == remote_hashes else "repo doesn't match hash"
 
     def upload_rclone_remote(self):
+        # compute file diff
         log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
-        file_diff = [f"repo/{i}" for i in diff_dicts(hashes, remote_hashes)]
-        file_diff += ["hash", "hash2"]
+        file_diff = diff_dicts(hashes, remote_hashes)
+        file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
+        file_diff += [self.name_hash, self.name_hash2]
+        # write hash files
         write_hashes(self.rclone_hash_file, hashes)
         Path(self.rclone_hash2_file).write_text(file_hash(self.rclone_hash_file))
+        # sync everything that needs to be synced
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
 
     def communicate(self):
