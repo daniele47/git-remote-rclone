@@ -222,10 +222,10 @@ class GitRemote:
         self.git_remote_name = git_remote_name
 
         # file names
-        self.name_repo = "git-remote-rclone.repo"
-        self.name_hash = "git-remote-rclone.hash"
-        self.name_hash2 = "git-remote-rclone.hash2"
-        self.name_lock = "git-remote-rclone.lock"
+        self.name_repo = "repo.git-remote-rclone"
+        self.name_hash = "hash.git-remote-rclone"
+        self.name_hash2 = "hash2.git-remote-rclone"
+        self.name_lock = "lock.git-remote-rclone"
 
         # rclone remote paths
         self.remote_url = remote_url.rstrip("/")
