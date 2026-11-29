@@ -10,6 +10,9 @@
 # Rclone config file encryption:
 # - run `secret-tool store --label="Rclone config password" service rclone-config-password` to use OS secret service
 # - or handle it manually using `RCLONE_PASSWORD_COMMAND` to retrieve the password
+#
+# Customization:
+# - DEBUG=<anything> : will log much useful debug information
 
 
 import gzip
@@ -41,6 +44,8 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
         case "prompt":
             color = "\x1b[3m"
             prefix = "[?] "
+        case "debug":
+            prefix = "[DBG] "
         case "info":
             color = "\x1b[1;30m"
             prefix = "LOG: "
@@ -78,6 +83,11 @@ def note(msg: str, **kwargs):
     log(msg, "note", **kwargs)
 
 
+def debug(msg: str, **kwargs):
+    if os.getenv("DEBUG"):
+        log(msg, "debug", **kwargs)
+
+
 def question(msg: str, timeout_secs: int = 60) -> bool:
     assert 5 <= timeout_secs <= 600
     log(f"{msg} [y/n] ({timeout_secs}s timeout --> n) ", "prompt", end="")
@@ -104,12 +114,14 @@ def cmd(params: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 def cmd_git_init(dst: str):
+    debug(f"Running git init at dir: {dst}")
     shutil.rmtree(dst)
     cmd(["git", "init", "-q", "--bare", dst])
     shutil.rmtree(Path(dst) / "hooks")
 
 
 def cmd_git_refs(git_dir: str) -> str:
+    debug(f"Computing git refs at dir: {git_dir}")
     env = os.environ.copy()
     env.pop("GIT_DIR", None)
     return cmd(
@@ -121,14 +133,17 @@ def cmd_git_refs(git_dir: str) -> str:
 
 
 def cmd_git_upload_pack(local_server_dir: str):
+    debug(f"Uploading git packs into dir: {local_server_dir}")
     cmd(["git-upload-pack", local_server_dir], stdin=None, stdout=None)
 
 
 def cmd_git_receive_pack(local_server_dir: str):
+    debug(f"Receiving git packs from dir: {local_server_dir}")
     cmd(["git-receive-pack", local_server_dir], stdin=None, stdout=None)
 
 
 def cmd_rclone_ls(remote_url: str, check: bool = True) -> list[str]:
+    debug(f"Running rclone lsf at url: {remote_url} (check={check})")
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
     result = cmd(
@@ -142,21 +157,24 @@ def cmd_rclone_ls(remote_url: str, check: bool = True) -> list[str]:
 
 
 def cmd_rclone_mkdir(remote_url: str, check: bool = True):
+    debug(f"Running rclone mkdir at url: {remote_url} (check={check})")
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
     cmd(["rclone", "mkdir", remote_url], env=env, check=check)
 
 
 def cmd_rclone_rmdir(remote_url: str, check: bool = True):
+    debug(f"Running rclone rmdir at url: {remote_url} (check={check})")
     env = os.environ.copy()
     env.pop("RCLONE_PROGRESS", None)
     cmd(["rclone", "rmdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_sync(src: str, dst: str, filter: list[str], check: bool = True) -> int:
+def cmd_rclone_sync(src: str, dst: str, files: list[str], check: bool = True) -> int:
+    debug( f"Running rclone sync from '{src}' into '{dst}' (check={check}, files={files})")  # fmt:skip
     return cmd(
         ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
-        input="\n".join(f"+ /{path}" for path in filter) + "\n- **\n",
+        input="\n".join(f"+ /{path}" for path in files) + "\n- **\n",
         text=True,
         check=check,
     ).returncode
