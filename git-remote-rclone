@@ -43,9 +43,10 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
             prefix = ""
             clear = ""
         case "prompt":
-            color = "\x1b[3m"
+            color = "\x1b[1;37m"
             prefix = "[?] "
         case "debug":
+            color = "\x1b[3m"
             prefix = "[DBG] "
         case "info":
             color = "\x1b[1;30m"
