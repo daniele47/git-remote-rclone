@@ -12,7 +12,8 @@
 # - or handle it manually using `RCLONE_PASSWORD_COMMAND` to retrieve the password
 #
 # Customization:
-# - DEBUG=[0..n] : will log much useful debug information
+# - DEBUG=[0..n]      : will log much useful debug information
+# - DEBUG_FILE=<file> : will redirect all debug output to a file
 
 
 import functools
@@ -33,7 +34,13 @@ def send(msg: str):
     print(f"{msg}", end="", flush=True, file=sys.stdout)
 
 
-def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
+def log(
+    msg: str,
+    kind: str = "info",
+    exit_code: int | None = None,
+    end=None,
+    outfile: str | None = None,
+):
     color = ""
     prefix = ""
     clear = "\x1b[0m"
@@ -67,7 +74,11 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
     if not sys.stderr.isatty():
         color = ""
         clear = ""
-    print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
+    if outfile:
+        with open(outfile, "w") as file:
+            print(f"{prefix}{msg}", file=file, flush=True, end=end)
+    else:
+        print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
     # early quit
     if exit_code is not None:
         sys.exit(exit_code)
@@ -94,9 +105,14 @@ def get_debug_level() -> int:
         return 0
 
 
+@functools.cache
+def get_debug_file() -> str | None:
+    return f if (f := os.getenv("DEBUG_FILE")) and f else None
+
+
 def debug(msg: str, level=1, **kwargs):
     if get_debug_level() >= level:
-        log(f"(LEVEL:{level}) {msg}", "debug", **kwargs)
+        log(f"(LEVEL:{level}) {msg}", "debug", outfile=get_debug_file(), **kwargs)
 
 
 def question(msg: str, timeout_secs: int = 60) -> bool:
