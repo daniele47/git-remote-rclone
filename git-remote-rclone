@@ -124,14 +124,14 @@ def cmd(params: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 def cmd_git_init(dst: str):
-    debug(f"Running git init at dir: '{dst}'")
+    debug(f"Running git init at dir: '{dst}'", level=2)
     shutil.rmtree(dst)
     cmd(["git", "init", "-q", "--bare", dst])
     shutil.rmtree(Path(dst) / "hooks")
 
 
 def cmd_git_refs(git_dir: str) -> str:
-    debug(f"Computing git refs at dir: '{git_dir}'")
+    debug(f"Computing git refs at dir: '{git_dir}'", level=2)
     env = os.environ.copy()
     env.pop("GIT_DIR", None)
     return cmd(
@@ -143,12 +143,12 @@ def cmd_git_refs(git_dir: str) -> str:
 
 
 def cmd_git_upload_pack(local_server_dir: str):
-    debug(f"Uploading git packs into dir: '{local_server_dir}'")
+    debug(f"Uploading git packs into dir: '{local_server_dir}'", level=2)
     cmd(["git-upload-pack", local_server_dir], stdin=None, stdout=None)
 
 
 def cmd_git_receive_pack(local_server_dir: str):
-    debug(f"Receiving git packs from dir: '{local_server_dir}'")
+    debug(f"Receiving git packs from dir: '{local_server_dir}'", level=2)
     cmd(["git-receive-pack", local_server_dir], stdin=None, stdout=None)
 
 
@@ -192,18 +192,18 @@ def cmd_rclone_sync(src: str, dst: str, files: list[str], check: bool = True) ->
 
 ### HASH OPERATIONS ###
 def file_hash(path: str) -> str:
-    debug(f"Generating file hash for file '{path}'", level=3)
+    debug(f"Generating file hash for file '{path}'", level=4)
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     res = h.hexdigest()
-    debug(f"Generated hash for file '{path}': '{res}'", level=3)
+    debug(f"Generated hash for file '{path}': '{res}'", level=4)
     return res
 
 
 def generate_hashes(base_dir: str) -> dict[str, str]:
-    debug(f"Generating hashes for directory: '{base_dir}'", level=2)
+    debug(f"Generating hashes for directory: '{base_dir}'", level=3)
     hashes = {}
     for root, dirs, files in os.walk(base_dir):
         dirs.sort()
@@ -215,7 +215,7 @@ def generate_hashes(base_dir: str) -> dict[str, str]:
 
 
 def read_hashes(hash_file: str) -> dict[str, str]:
-    debug(f"Reading hashes from file: '{hash_file}'", level=2)
+    debug(f"Reading hashes from file: '{hash_file}'", level=3)
     content = Path(hash_file).read_bytes()
     if not content:
         return {}
@@ -225,7 +225,7 @@ def read_hashes(hash_file: str) -> dict[str, str]:
 
 
 def write_hashes(hash_file: str, hashes: dict[str, str]):
-    debug(f"Writing hashes into file: '{hash_file}'", level=2)
+    debug(f"Writing hashes into file: '{hash_file}'", level=3)
     content = json.dumps(
         hashes, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
@@ -233,11 +233,12 @@ def write_hashes(hash_file: str, hashes: dict[str, str]):
 
 
 def diff_dicts(d1: dict, d2: dict):
-    debug("Computing diff between dicts", level=2)
-    debug(f"'{d1}'", level=3)
-    debug("vs", level=3)
-    debug(f"'{d2}'", level=3)
-    return {key for key in d1.keys() | d2.keys() if d1.get(key) != d2.get(key)}
+    debug("Computing diff between dicts", level=3)
+    debug(f"D1: '{d1}'", level=4)
+    debug(f"D2: '{d2}'", level=4)
+    res = {key for key in d1.keys() | d2.keys() if d1.get(key) != d2.get(key)}
+    debug(f"DIFF: '{res}'", level=4)
+    return res
 
 
 ### GIT REMOTE ###
