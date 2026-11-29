@@ -240,30 +240,30 @@ class GitRemote:
         git_dir = os.path.realpath(os.environ["GIT_DIR"])
         sname = quote(self.git_remote_name, safe=":._-")
         surl = quote(self.remote_url, safe=":._-")
-        self.rclone_dir = os.path.join(git_dir, "rclone", sname, surl)
-        self.rclone_repo_dir = os.path.join(self.rclone_dir, self.name_repo)
-        self.rclone_hash_file = os.path.join(self.rclone_dir, self.name_hash)
-        self.rclone_hash2_file = os.path.join(self.rclone_dir, self.name_hash2)
-        self.rclone_lock_dir = os.path.join(self.rclone_dir, self.name_lock)
+        self.local_dir = os.path.join(git_dir, "rclone", sname, surl)
+        self.local_repo_dir = os.path.join(self.local_dir, self.name_repo)
+        self.local_hash_file = os.path.join(self.local_dir, self.name_hash)
+        self.local_hash2_file = os.path.join(self.local_dir, self.name_hash2)
+        self.local_lock_dir = os.path.join(self.local_dir, self.name_lock)
         self.local_lock_acquired = False
 
     def init_local_resources(self):
         # safe cleanup
-        if Path(self.rclone_repo_dir).is_file():
-            Path(self.rclone_repo_dir).unlink()
-        if Path(self.rclone_hash_file).is_dir():
-            shutil.rmtree(self.rclone_hash_file)
-        if Path(self.rclone_hash2_file).is_dir():
-            shutil.rmtree(self.rclone_hash2_file)
-        if Path(self.rclone_lock_dir).is_file():
-            Path(self.rclone_lock_dir).unlink()
+        if Path(self.local_repo_dir).is_file():
+            Path(self.local_repo_dir).unlink()
+        if Path(self.local_hash_file).is_dir():
+            shutil.rmtree(self.local_hash_file)
+        if Path(self.local_hash2_file).is_dir():
+            shutil.rmtree(self.local_hash2_file)
+        if Path(self.local_lock_dir).is_file():
+            Path(self.local_lock_dir).unlink()
         # safe init files and dirs
-        Path(self.rclone_repo_dir).mkdir(parents=True, exist_ok=True)
-        Path(self.rclone_hash_file).touch()
-        Path(self.rclone_hash2_file).touch()
+        Path(self.local_repo_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.local_hash_file).touch()
+        Path(self.local_hash2_file).touch()
         # acquire local lock
         try:
-            Path(self.rclone_lock_dir).mkdir()
+            Path(self.local_lock_dir).mkdir()
             self.local_lock_acquired = True
         except FileExistsError as e:
             err_quit(f"Could not acquire local lock at '{e.filename}'!")
@@ -293,9 +293,9 @@ class GitRemote:
         # clean everything that doesn't need to persist though runs
         if self.local_lock_acquired:
             for pstr in (
-                self.rclone_hash_file,
-                self.rclone_hash2_file,
-                self.rclone_lock_dir,
+                self.local_hash_file,
+                self.local_hash2_file,
+                self.local_lock_dir,
             ):
                 path = Path(pstr)
                 if path.is_dir():
@@ -313,18 +313,18 @@ class GitRemote:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         files = [self.name_hash2]
-        code = cmd_rclone_sync(self.remote_url, self.rclone_dir, files, check=False)
+        code = cmd_rclone_sync(self.remote_url, self.local_dir, files, check=False)
         match code:
             # sync successfull
             case 0:
                 # hash2 is a sentinel file to decide wheter repo is valid
-                if not Path(self.rclone_hash2_file).is_file():
+                if not Path(self.local_hash2_file).is_file():
                     return None
                 # compute hash2 against locally computed hash2 to check for updates
-                hashes = generate_hashes(self.rclone_repo_dir)
-                write_hashes(self.rclone_hash_file, hashes)
-                local_hash2 = file_hash(self.rclone_hash_file)
-                remote_hash2 = Path(self.rclone_hash2_file).read_text()
+                hashes = generate_hashes(self.local_repo_dir)
+                write_hashes(self.local_hash_file, hashes)
+                local_hash2 = file_hash(self.local_hash_file)
+                remote_hash2 = Path(self.local_hash2_file).read_text()
                 return local_hash2.strip() == remote_hash2.strip()
             # sync failed for missing remote url
             case 3:
@@ -336,10 +336,10 @@ class GitRemote:
     def download_rclone_remote(self) -> str | None:
         # download hash file
         log("Downloading remote hash file...")
-        cmd_rclone_sync(self.remote_url, self.rclone_dir, [self.name_hash])
+        cmd_rclone_sync(self.remote_url, self.local_dir, [self.name_hash])
         # compare downloaded hash file against computed locally hash file
-        hashes = generate_hashes(self.rclone_repo_dir)
-        remote_hashes = read_hashes(self.rclone_hash_file)
+        hashes = generate_hashes(self.local_repo_dir)
+        remote_hashes = read_hashes(self.local_hash_file)
         # no diff
         if hashes == remote_hashes:
             note("Remote repo already matches local repo!")
@@ -348,10 +348,10 @@ class GitRemote:
             log("Downloading remote repo files...")
             file_diff = diff_dicts(hashes, remote_hashes)
             file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
-            cmd_rclone_sync(self.remote_url, self.rclone_dir, file_diff)
-            hashes = generate_hashes(self.rclone_repo_dir)
+            cmd_rclone_sync(self.remote_url, self.local_dir, file_diff)
+            hashes = generate_hashes(self.local_repo_dir)
         # validate downloaded git repo functions
-        if not cmd_git_validate(self.rclone_repo_dir):
+        if not cmd_git_validate(self.local_repo_dir):
             return "remote git repo is broken"
         # check files match remote hash
         return None if hashes == remote_hashes else "repo doesn't match hash"
@@ -359,22 +359,22 @@ class GitRemote:
     def upload_rclone_remote(self):
         # compute file diff
         log("Uploading repo and hash files to remote...")
-        hashes = generate_hashes(self.rclone_repo_dir)
-        remote_hashes = read_hashes(self.rclone_hash_file)
+        hashes = generate_hashes(self.local_repo_dir)
+        remote_hashes = read_hashes(self.local_hash_file)
         file_diff = diff_dicts(hashes, remote_hashes)
         file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
         file_diff += [self.name_hash, self.name_hash2]
         # write hash files
-        write_hashes(self.rclone_hash_file, hashes)
-        Path(self.rclone_hash2_file).write_text(file_hash(self.rclone_hash_file))
+        write_hashes(self.local_hash_file, hashes)
+        Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # sync everything that needs to be synced
-        cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
+        cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
 
     def init_remote_prompt(self):
         msg = "Do you want to create the repository, aware it MIGHT DELETE FILES?"
         if not question(msg):
             err_quit("Nothing left to do!")
-        cmd_git_init(self.rclone_repo_dir)
+        cmd_git_init(self.local_repo_dir)
 
     def communicate(self):
         # comunicate with git
@@ -405,9 +405,9 @@ class GitRemote:
 
                 # send to local server
                 log("Pushing packs into local server...")
-                prev_refs = cmd_git_refs(self.rclone_repo_dir)
-                cmd_git_receive_pack(self.rclone_repo_dir)
-                after_refs = cmd_git_refs(self.rclone_repo_dir)
+                prev_refs = cmd_git_refs(self.local_repo_dir)
+                cmd_git_receive_pack(self.local_repo_dir)
+                after_refs = cmd_git_refs(self.local_repo_dir)
 
                 # upload to remote if refs changed
                 if prev_refs == after_refs:
@@ -434,7 +434,7 @@ class GitRemote:
 
                 # receive from local server
                 log("Pulling packs from local server...")
-                cmd_git_upload_pack(self.rclone_repo_dir)
+                cmd_git_upload_pack(self.local_repo_dir)
 
 
 ### EXECUTION ###
