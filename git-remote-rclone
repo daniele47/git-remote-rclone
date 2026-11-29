@@ -331,14 +331,14 @@ class GitRemote:
             case ["connect", "git-receive-pack"]:
                 preemptive_check = self.premptive_hash_download()
                 if not preemptive_check[0]:  # missing repo
-                    warn(f"Remote url {self.remote_url} does not exist!")
+                    warn(f"Remote url {self.remote_url} is not a valid repo!")
                     if not question("Do you want to create the repository?"):
                         err_quit("No repository to work on!")
                     cmd_git_init(self.rclone_repo_dir)
                 elif not preemptive_check[1]:  # valid repo, there are changes
                     self.acquire_remote_lock(False)
                     if not self.download_rclone_remote():
-                        warn("Downloaded repo doesn't match downloaded hash file!")
+                        warn(f"Remote url {self.remote_url} is not a valid repo!")
                         if not question("Do you wish to overwrite the remote?"):
                             err_quit("No valid repository to work on!")
                         cmd_git_init(self.rclone_repo_dir)
@@ -361,11 +361,11 @@ class GitRemote:
             case ["connect", "git-upload-pack"]:
                 preemptive_check = self.premptive_hash_download()
                 if not preemptive_check[0]:  # missing repo
-                    err_quit(f"Remote url {self.remote_url} does not exist!")
+                    err_quit(f"Remote url {self.remote_url} is not a valid repo!")
                 elif not preemptive_check[1]:  # valid repo, there are changes
                     self.acquire_remote_lock(True)
                     if not self.download_rclone_remote():
-                        err_quit("Downloaded repo doesn't match downloaded hash file!")
+                        err_quit(f"Remote url {self.remote_url} is not a valid repo!")
                 else:  # valid repo, no changes
                     note("Skipping download of remote repo as it matches local repo!")
 
