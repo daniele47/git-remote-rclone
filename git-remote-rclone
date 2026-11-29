@@ -104,9 +104,9 @@ def cmd(params: list[str], **kwargs) -> subprocess.CompletedProcess:
 
 
 def cmd_git_init(dst: str):
-    shutil.rmtree(dst)
+    purge_path(dst)
     cmd(["git", "init", "-q", "--bare", dst])
-    shutil.rmtree(Path(dst) / "hooks")
+    purge_path(os.path.join(dst, "hooks"))
 
 
 def cmd_git_refs(git_dir: str) -> str:
@@ -216,6 +216,15 @@ def diff_dicts(d1: dict, d2: dict):
     return {key for key in d1.keys() | d2.keys() if d1.get(key) != d2.get(key)}
 
 
+### FILE OPERATIONS ###
+def purge_path(path: str, purge_dir: bool = True, purge_file: bool = True):
+    p = Path(path)
+    if purge_file and (p.is_symlink() or p.is_file()):
+        os.unlink(path)
+    elif purge_dir and (p.is_dir()):
+        shutil.rmtree(path)
+
+
 ### GIT REMOTE ###
 class GitRemote:
     def __init__(self, git_remote_name: str, remote_url: str):
@@ -249,14 +258,10 @@ class GitRemote:
 
     def init_local_resources(self):
         # safe cleanup
-        if Path(self.local_repo_dir).is_file():
-            Path(self.local_repo_dir).unlink()
-        if Path(self.local_hash_file).is_dir():
-            shutil.rmtree(self.local_hash_file)
-        if Path(self.local_hash2_file).is_dir():
-            shutil.rmtree(self.local_hash2_file)
-        if Path(self.local_lock_dir).is_file():
-            Path(self.local_lock_dir).unlink()
+        purge_path(self.local_hash_file)
+        purge_path(self.local_hash2_file)
+        purge_path(self.local_repo_dir, purge_dir=False)
+        purge_path(self.local_lock_dir, purge_dir=False)
         # safe init files and dirs
         Path(self.local_repo_dir).mkdir(parents=True, exist_ok=True)
         Path(self.local_hash_file).touch()
@@ -292,16 +297,9 @@ class GitRemote:
     def release_resources(self):
         # clean everything that doesn't need to persist though runs
         if self.local_lock_acquired:
-            for pstr in (
-                self.local_hash_file,
-                self.local_hash2_file,
-                self.local_lock_dir,
-            ):
-                path = Path(pstr)
-                if path.is_dir():
-                    shutil.rmtree(path)
-                elif path.is_file():
-                    path.unlink()
+            purge_path(self.local_hash_file)
+            purge_path(self.local_hash2_file)
+            purge_path(self.local_lock_dir)
             self.local_lock_acquired = False
 
         # wipe remote lock
