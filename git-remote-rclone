@@ -39,7 +39,7 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
             prefix = ""
             clear = ""
         case "prompt":
-            color = "\x1b[1;37m"
+            color = "\x1b[3m"
             prefix = "[?] "
         case "info":
             color = "\x1b[1;30m"
@@ -371,8 +371,9 @@ class GitRemote:
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
 
     def init_remote_prompt(self):
-        if not question("Do you want to publish the repository?"):
-            err_quit("Nothing to do!")
+        msg = "Do you want to create the repository, aware it MIGHT DELETE FILES?"
+        if not question(msg):
+            err_quit("Nothing left to do!")
         cmd_git_init(self.rclone_repo_dir)
 
     def communicate(self):
