@@ -325,7 +325,7 @@ class GitRemote:
                 write_hashes(self.local_hash_file, hashes)
                 local_hash2 = file_hash(self.local_hash_file)
                 remote_hash2 = Path(self.local_hash2_file).read_text()
-                return local_hash2.strip() == remote_hash2.strip()
+                return local_hash2 == remote_hash2
             # sync failed for missing remote url
             case 3:
                 return None
