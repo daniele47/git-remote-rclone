@@ -336,7 +336,11 @@ class GitRemote:
     def download_rclone_remote(self) -> str | None:
         # download hash file
         log("Downloading remote hash file...")
-        cmd_rclone_sync(self.remote_url, self.local_dir, [self.name_hash])
+        files = [self.name_hash, self.name_hash2]
+        # validate the two hash files match
+        cmd_rclone_sync(self.remote_url, self.local_dir, files)
+        if file_hash(self.local_hash_file) != Path(self.local_hash2_file):
+            return "hash and hash2 files don't match"
         # compare downloaded hash file against computed locally hash file
         hashes = generate_hashes(self.local_repo_dir)
         remote_hashes = read_hashes(self.local_hash_file)
@@ -392,7 +396,7 @@ class GitRemote:
                         note("Remote repo already matches local repo!")
                     # valid but not matching repo
                     case False:
-                        self.acquire_remote_lock(True)
+                        self.acquire_remote_lock(False)
                         err = self.download_rclone_remote()
                         if err is not None:
                             warn(f"Remore repo is invalid: {err}!")
