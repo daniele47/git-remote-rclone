@@ -333,14 +333,14 @@ class GitRemote:
             case _:
                 err_quit("Unable to check remote status!")
 
-    def download_rclone_remote(self) -> str | None:
+    def download_rclone_remote(self) -> tuple[bool, str]:
         # download hash file
         log("Downloading remote hash file...")
         files = [self.name_hash, self.name_hash2]
         # validate the two hash files match
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
         if file_hash(self.local_hash_file) != Path(self.local_hash2_file):
-            return "hash and hash2 files don't match"
+            return False, "hash and hash2 files don't match"
         # compare downloaded hash file against computed locally hash file
         hashes = generate_hashes(self.local_repo_dir)
         remote_hashes = read_hashes(self.local_hash_file)
@@ -356,9 +356,12 @@ class GitRemote:
             hashes = generate_hashes(self.local_repo_dir)
         # validate downloaded git repo functions
         if not cmd_git_validate(self.local_repo_dir):
-            return "remote git repo is broken"
+            return False, "remote git repo is broken"
         # check files match remote hash
-        return None if hashes == remote_hashes else "repo doesn't match hash"
+        if hashes == remote_hashes:
+            return True, Path(self.local_hash2_file).read_text()
+        else:
+            return False, "repo doesn't match hash"
 
     def upload_rclone_remote(self):
         # compute file diff
@@ -397,9 +400,9 @@ class GitRemote:
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(False)
-                        err = self.download_rclone_remote()
-                        if err is not None:
-                            warn(f"Remore repo is invalid: {err}!")
+                        ok, msg = self.download_rclone_remote()
+                        if not ok:
+                            warn(f"Remore repo is invalid: {msg}!")
                             self.init_remote_prompt()
                     # invalid repo
                     case None:
@@ -428,9 +431,9 @@ class GitRemote:
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(True)
-                        err = self.download_rclone_remote()
-                        if err is not None:
-                            err_quit(f"Remore repo is invalid: {err}!")
+                        ok, msg = self.download_rclone_remote()
+                        if not ok:
+                            err_quit(f"Remore repo is invalid: {msg}!")
                     # invalid repo
                     case None:
                         err = f"missing sentinel file at '{self.remote_hash2}'"
