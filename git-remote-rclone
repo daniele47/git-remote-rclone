@@ -17,7 +17,6 @@
 
 
 import functools
-import gzip
 import hashlib
 import json
 import os
@@ -233,11 +232,7 @@ def generate_hashes(base_dir: str) -> dict[str, str]:
 
 def read_hashes(hash_file: str) -> dict[str, str]:
     debug(f"Reading hashes from file: '{hash_file}'", level=3)
-    content = Path(hash_file).read_bytes()
-    if not content:
-        return {}
-    if content.startswith(b"\x1f\x8b"):
-        content = gzip.decompress(content)
+    content = Path(hash_file).read_text()
     return json.loads(content) if content else {}
 
 
@@ -245,8 +240,8 @@ def write_hashes(hash_file: str, hashes: dict[str, str]):
     debug(f"Writing hashes into file: '{hash_file}'", level=3)
     content = json.dumps(
         hashes, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    Path(hash_file).write_bytes(gzip.compress(content, mtime=0))
+    )
+    Path(hash_file).write_text(content)
 
 
 def diff_dicts(d1: dict, d2: dict):
