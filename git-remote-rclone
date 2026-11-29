@@ -342,7 +342,7 @@ class GitRemote:
         remote_hashes = read_hashes(self.rclone_hash_file)
         # no diff
         if hashes == remote_hashes:
-            note("Skipping download of remote repo as it matches local repo!")
+            note("Remote repo already matches local repo!")
         # sync only files that differ
         else:
             log("Downloading remote repo files...")
@@ -370,6 +370,11 @@ class GitRemote:
         # sync everything that needs to be synced
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
 
+    def init_remote_prompt(self):
+        if not question("Do you want to publish the repository?"):
+            err_quit("Nothing to do!")
+        cmd_git_init(self.rclone_repo_dir)
+
     def communicate(self):
         # comunicate with git
         assert sys.stdin.readline().split() == ["capabilities"]
@@ -380,21 +385,22 @@ class GitRemote:
         match line.split():
             # git push operation
             case ["connect", "git-receive-pack"]:
-                preemptive_check = self.premptive_hash_download()
-                if preemptive_check is None:  # missing repo
-                    warn(f"Remote url {self.remote_url} is not a valid repo!")
-                    if not question("Do you want to create the repository?"):
-                        err_quit("No repository to work on!")
-                    cmd_git_init(self.rclone_repo_dir)
-                elif not preemptive_check:  # valid repo, there are changes
-                    self.acquire_remote_lock(False)
-                    if (res := self.download_rclone_remote()) and not res[0]:
-                        warn(f"Remote repo {self.remote_url} is invalid: {res[1]}!")
-                        if not question("Do you wish to overwrite the remote?"):
-                            err_quit("No valid repository to work on!")
-                        cmd_git_init(self.rclone_repo_dir)
-                else:  # valid repo, no changes
-                    note("Skipping download of remote repo as it matches local repo!")
+                match self.premptive_hash_download():
+                    # valid and matching repo
+                    case True:
+                        note("Remote repo already matches local repo!")
+                    # valid but not matching repo
+                    case False:
+                        self.acquire_remote_lock(True)
+                        err = self.download_rclone_remote()
+                        if err is not None:
+                            warn(f"Remore repo is invalid: {err}!")
+                            self.init_remote_prompt()
+                    # invalid repo
+                    case None:
+                        err = f"missing sentinel file at '{self.remote_hash2}'"
+                        warn(f"Remore repo is invalid: {err}!")
+                        self.init_remote_prompt()
 
                 # send to local server
                 log("Pushing packs into local server...")
@@ -410,22 +416,24 @@ class GitRemote:
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
-                preemptive_check = self.premptive_hash_download()
-                if preemptive_check is None:  # missing repo
-                    err_quit(f"Remote url {self.remote_url} is not a valid repo!")
-                elif not preemptive_check:  # valid repo, there are changes
-                    self.acquire_remote_lock(True)
-                    if (res := self.download_rclone_remote()) and not res[0]:
-                        err_quit(f"Remote repo {self.remote_url} is invalid: {res[1]}!")
-                else:  # valid repo, no changes
-                    note("Skipping download of remote repo as it matches local repo!")
+                match self.premptive_hash_download():
+                    # valid and matching repo
+                    case True:
+                        note("Remote repo already matches local repo!")
+                    # valid but not matching repo
+                    case False:
+                        self.acquire_remote_lock(True)
+                        err = self.download_rclone_remote()
+                        if err is not None:
+                            err_quit(f"Remore repo is invalid: {err}!")
+                    # invalid repo
+                    case None:
+                        err = f"missing sentinel file at '{self.remote_hash2}'"
+                        err_quit(f"Remore repo is invalid: {err}!")
 
                 # receive from local server
                 log("Pulling packs from local server...")
                 cmd_git_upload_pack(self.rclone_repo_dir)
-
-            case _:
-                raise ValueError(f"Invalid line received: {line}")
 
 
 ### EXECUTION ###
