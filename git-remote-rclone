@@ -251,8 +251,16 @@ class GitRemote:
 
     def release_resources(self):
         if self.local_lock_acquired:
-            Path(self.rclone_hash_file).unlink(missing_ok=True)
-            shutil.rmtree(self.rclone_lock_dir)
+            for pstr in (
+                self.rclone_hash_file,
+                self.rclone_hash2_file,
+                self.rclone_lock_dir,
+            ):
+                path = Path(pstr)
+                if path.is_dir():
+                    shutil.rmtree(path)
+                elif path.is_file():
+                    path.unlink()
             self.local_lock_acquired = False
 
         if self.remote_lock_acquired:
@@ -265,10 +273,11 @@ class GitRemote:
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash2"], check=False)
         match code:
             case 0:
+                if not Path(self.rclone_hash2_file).is_file():
+                    return [False]
                 hashes = generate_hashes(self.rclone_repo_dir)
                 write_hashes(self.rclone_hash_file, hashes)
                 local_hash2 = file_hash(self.rclone_hash_file)
-                Path(self.rclone_hash2_file).touch()
                 remote_hash2 = Path(self.rclone_hash2_file).read_text()
                 return [True, local_hash2.strip() == remote_hash2.strip()]
             case 3:
@@ -280,7 +289,7 @@ class GitRemote:
     def download_rclone_remote(self) -> bool:
         log("Downloading remote hash file...")
         code = cmd_rclone_sync(self.remote_url, self.rclone_dir, ["hash"], check=False)
-        if code != 0:
+        if code != 0 or not Path(self.rclone_hash_file).is_file():
             return False
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
@@ -304,7 +313,8 @@ class GitRemote:
         log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.rclone_repo_dir)
         remote_hashes = read_hashes(self.rclone_hash_file)
-        file_diff = [f"repo/{i}" for i in diff_dicts(hashes, remote_hashes)] + ["hash", "hash2"]
+        file_diff = [f"repo/{i}" for i in diff_dicts(hashes, remote_hashes)]
+        file_diff += ["hash", "hash2"]
         write_hashes(self.rclone_hash_file, hashes)
         Path(self.rclone_hash2_file).write_text(file_hash(self.rclone_hash_file))
         cmd_rclone_sync(self.rclone_dir, self.remote_url, file_diff)
