@@ -324,7 +324,7 @@ class GitRemote:
             cmd_rclone_rmdir(self.remote_lock, check=False)
             self.remote_lock_acquired = False
 
-    def premptive_hash_download(self) -> tuple[bool | None, str]:
+    def premptive_hash_download(self) -> tuple[bool | None, str, dict]:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
         files = f"+ /{self.name_hash2} \n- **\n"
@@ -334,29 +334,32 @@ class GitRemote:
             case 0:
                 # hash2 is a sentinel file to decide wheter repo is valid
                 if not Path(self.local_hash2_file).is_file():
-                    return None, f"missing sentinel file at '{self.remote_hash2}'"
+                    return None, f"missing sentinel file at '{self.remote_hash2}'", {}
                 # compute hash2 against locally computed hash2 to check for updates
                 hashes = generate_hashes(self.local_repo_dir)
                 write_hashes(self.local_hash_file, hashes)
                 local_hash2 = file_hash(self.local_hash_file)
                 remote_hash2 = Path(self.local_hash2_file).read_text()
-                return local_hash2 == remote_hash2, ""
+                if local_hash2 == remote_hash2:
+                    return True, "", hashes
+                else:
+                    return False, "", {}
             # sync failed for missing remote url
             case 3:
-                return None, f"missing repo directory at {self.remote_url}"
+                return None, f"missing repo directory at {self.remote_url}", {}
             # download failed for unknown reasons
             case _:
                 err_quit("Unable to check remote status!")
                 assert False
 
-    def download_rclone_remote(self) -> tuple[bool, str]:
+    def download_rclone_remote(self) -> tuple[bool, str, dict]:
         # download hash file
         log("Downloading remote hash file...")
         files = f"+ /{self.name_hash} \n+ /{self.name_hash2} \n- **\n"
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
         # validate the two hash files match
         if file_hash(self.local_hash_file) != Path(self.local_hash2_file).read_text():
-            return False, "hash and hash2 files don't match"
+            return False, "hash and hash2 files don't match", {}
         # compare downloaded hash file against computed locally hash file
         hashes = generate_hashes(self.local_repo_dir)
         remote_hashes = read_hashes(self.local_hash_file)
@@ -373,14 +376,14 @@ class GitRemote:
             hashes = generate_hashes(self.local_repo_dir)
         # validate downloaded git repo functions
         if not cmd_git_validate(self.local_repo_dir):
-            return False, "remote git repo is broken"
+            return False, "remote git repo is broken", {}
         # check files match remote hash
         if hashes == remote_hashes:
-            return True, Path(self.local_hash2_file).read_text()
+            return True, Path(self.local_hash2_file).read_text(), hashes
         else:
-            return False, "repo doesn't match hash"
+            return False, "repo doesn't match hash", {}
 
-    def upload_rclone_remote(self):
+    def upload_rclone_remote(self, remote_hashes: dict):
         # compute file diff
         log("Uploading repo to remote...")
         hashes = generate_hashes(self.local_repo_dir)
@@ -388,7 +391,6 @@ class GitRemote:
         write_hashes(self.local_hash_file, hashes)
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # sync everything that needs to be synced
-        remote_hashes = read_hashes(self.local_hash_file)
         file_diff = eq_dicts(hashes, remote_hashes)
         file_diff = "\n".join(f"- /{self.name_repo}/{i}" for i in file_diff)
         file_diff += f"\n- /{self.name_hash}\n- /{self.name_hash2}"
@@ -416,7 +418,8 @@ class GitRemote:
         match line.split():
             # git push operation
             case ["connect", "git-receive-pack"]:
-                ok, msg = self.premptive_hash_download()
+                ok, msg, h = self.premptive_hash_download()
+                remote_hashes = h
                 match ok:
                     # valid and matching repo
                     case True:
@@ -424,7 +427,8 @@ class GitRemote:
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(False)
-                        ok, msg = self.download_rclone_remote()
+                        ok, msg, h = self.download_rclone_remote()
+                        remote_hashes = h
                         if not ok:
                             warn(f"Remore repo is invalid: {msg}")
                             self.init_remote_prompt()
@@ -443,11 +447,11 @@ class GitRemote:
                 if prev_refs == after_refs:
                     note("Refs did not change, early quitting!", exit_code=0)
                 self.acquire_remote_lock(False)
-                self.upload_rclone_remote()
+                self.upload_rclone_remote(remote_hashes)
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
-                ok, msg = self.premptive_hash_download()
+                ok, msg, _ = self.premptive_hash_download()
                 match ok:
                     # valid and matching repo
                     case True:
@@ -455,7 +459,7 @@ class GitRemote:
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(True)
-                        ok, msg = self.download_rclone_remote()
+                        ok, msg, _ = self.download_rclone_remote()
                         if not ok:
                             err_quit(f"Remore repo is invalid: {msg}")
                     # invalid repo
