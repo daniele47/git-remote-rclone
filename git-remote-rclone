@@ -382,15 +382,23 @@ class GitRemote:
 
     def upload_rclone_remote(self):
         # compute file diff
-        log("Uploading repo and hash files to remote...")
+        log("Uploading repo to remote...")
         hashes = generate_hashes(self.local_repo_dir)
-        file_filter = f"- /{self.name_lock}/**\n"
         # write hash files
         write_hashes(self.local_hash_file, hashes)
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # sync everything that needs to be synced
+        remote_hashes = read_hashes(self.local_hash_file)
+        file_diff = eq_dicts(hashes, remote_hashes)
+        file_diff = "\n".join(f"- /{self.name_repo}/{i}" for i in file_diff)
+        file_diff += f"\n- /{self.name_hash}\n- /{self.name_hash2}"
+        file_diff += f"\n- /{self.name_lock}/**\n"
         purge_unlisted(self.local_dir, self.name_all)
-        cmd_rclone_sync(self.local_dir, self.remote_url, file_filter)
+        cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
+        # upload hashes
+        log("Uploading hashes to remote...")
+        file_diff = f"+ /{self.name_hash}\n+ /{self.name_hash2}\n- **\n"
+        cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
 
     def init_remote_prompt(self):
         msg = "Do you want to create the repository, aware it MIGHT DELETE FILES?"
