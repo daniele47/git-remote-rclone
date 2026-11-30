@@ -171,11 +171,7 @@ def cmd_rclone_rmdir(remote_url: str, check: bool = True):
     cmd(["rclone", "rmdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_sync(src: str, dst: str, fs: str | list[str], check: bool = True) -> int:
-    if isinstance(fs, list):
-        file_filter = "\n".join(f"+ /{path}" for path in fs) + "\n- **\n"
-    else:
-        file_filter = fs
+def cmd_rclone_sync(src: str, dst: str, file_filter: str, check: bool = True) -> int:
     return cmd(
         ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
         input=file_filter,
@@ -326,7 +322,7 @@ class GitRemote:
     def premptive_hash_download(self) -> tuple[bool | None, str]:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
-        files = [self.name_hash2]
+        files = f"+ /{self.name_hash2} \n- **"
         code = cmd_rclone_sync(self.remote_url, self.local_dir, files, check=False)
         match code:
             # sync successfull
@@ -351,9 +347,9 @@ class GitRemote:
     def download_rclone_remote(self) -> tuple[bool, str]:
         # download hash file
         log("Downloading remote hash file...")
-        files = [self.name_hash, self.name_hash2]
-        # validate the two hash files match
+        files = f"+ /{self.name_hash} \n+ /{self.name_hash2} \n- **"
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
+        # validate the two hash files match
         if file_hash(self.local_hash_file) != Path(self.local_hash2_file).read_text():
             return False, "hash and hash2 files don't match"
         # compare downloaded hash file against computed locally hash file
