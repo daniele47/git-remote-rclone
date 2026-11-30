@@ -171,10 +171,14 @@ def cmd_rclone_rmdir(remote_url: str, check: bool = True):
     cmd(["rclone", "rmdir", remote_url], env=env, check=check)
 
 
-def cmd_rclone_sync(src: str, dst: str, files: list[str], check: bool = True) -> int:
+def cmd_rclone_sync(src: str, dst: str, fs: str | list[str], check: bool = True) -> int:
+    if isinstance(fs, list):
+        file_filter = "\n".join(f"+ /{path}" for path in fs) + "\n- **\n"
+    else:
+        file_filter = fs
     return cmd(
         ["rclone", "sync", "--ignore-times", "--filter-from", "-", src, dst],
-        input="\n".join(f"+ /{path}" for path in files) + "\n- **\n",
+        input=file_filter,
         text=True,
         check=check,
     ).returncode
@@ -225,6 +229,12 @@ def purge_path(path: str, purge_dir: bool = True, purge_file: bool = True):
         shutil.rmtree(path)
 
 
+def purge_unlisted(directory: str, names: set[str]):
+    for path in Path(directory).iterdir():
+        if path.name not in names:
+            purge_path(str(path))
+
+
 ### GIT REMOTE ###
 class GitRemote:
     def __init__(self, git_remote_name: str, remote_url: str):
@@ -235,6 +245,12 @@ class GitRemote:
         self.name_hash = "hash.git-remote-rclone"
         self.name_hash2 = "hash2.git-remote-rclone"
         self.name_lock = "lock.git-remote-rclone"
+        self.name_all = {
+            self.name_repo,
+            self.name_lock,
+            self.name_hash,
+            self.name_hash2,
+        }
 
         # rclone remote paths
         self.remote_url = remote_url.rstrip("/")
@@ -367,14 +383,17 @@ class GitRemote:
         log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.local_repo_dir)
         remote_hashes = read_hashes(self.local_hash_file)
-        file_diff = diff_dicts(hashes, remote_hashes)
-        file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
-        file_diff += [self.name_hash, self.name_hash2]
+        file_filter = diff_dicts(hashes, remote_hashes)
+        file_filter = [f"+ /{self.name_repo}/{i}" for i in file_filter]
+        file_filter += [f"+ /{self.name_hash}", f"+ /{self.name_hash2}"]
+        file_filter += [f"- /{self.name_lock}/**", f"- /{self.name_repo}/**"]
+        file_filter = "\n".join(file_filter)
         # write hash files
         write_hashes(self.local_hash_file, hashes)
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # sync everything that needs to be synced
-        cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
+        purge_unlisted(self.local_dir, self.name_all)
+        cmd_rclone_sync(self.local_dir, self.remote_url, file_filter)
 
     def init_remote_prompt(self):
         msg = "Do you want to create the repository, aware it MIGHT DELETE FILES?"
@@ -402,11 +421,11 @@ class GitRemote:
                         self.acquire_remote_lock(False)
                         ok, msg = self.download_rclone_remote()
                         if not ok:
-                            warn(f"Remore repo is invalid: {msg}!")
+                            warn(f"Remore repo is invalid: {msg}")
                             self.init_remote_prompt()
                     # invalid repo
                     case None:
-                        warn(f"Remore repo is invalid: {msg}!")
+                        warn(f"Remore repo is invalid: {msg}")
                         self.init_remote_prompt()
 
                 # send to local server
@@ -433,10 +452,10 @@ class GitRemote:
                         self.acquire_remote_lock(True)
                         ok, msg = self.download_rclone_remote()
                         if not ok:
-                            err_quit(f"Remore repo is invalid: {msg}!")
+                            err_quit(f"Remore repo is invalid: {msg}")
                     # invalid repo
                     case None:
-                        err_quit(f"Remore repo is invalid: {msg}!")
+                        err_quit(f"Remore repo is invalid: {msg}")
 
                 # receive from local server
                 log("Pulling packs from local server...")
