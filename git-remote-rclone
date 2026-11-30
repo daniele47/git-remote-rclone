@@ -195,6 +195,8 @@ def generate_hashes(base_dir: str) -> dict[str, str]:
         dirs.sort()
         for filename in sorted(files):
             filepath = os.path.join(root, filename)
+            if os.path.islink(filepath):
+                continue
             relpath = os.path.relpath(filepath, base_dir)
             hashes[relpath] = file_hash(filepath)
     return hashes
