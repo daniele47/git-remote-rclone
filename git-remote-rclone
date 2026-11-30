@@ -264,9 +264,10 @@ class GitRemote:
         self.remote_lock_acquired = False
 
         # local paths
-        git_dir = os.path.realpath(os.environ["GIT_DIR"])
+        cache_dir = os.getenv("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+        top_dir = os.path.join(cache_dir, "git-remote-rclone")
         surl = quote(self.remote_url, safe=":._-")
-        self.local_dir = os.path.join(git_dir, "rclone", surl)
+        self.local_dir = os.path.join(top_dir, surl)
         self.local_repo_dir = os.path.join(self.local_dir, self.name_repo)
         self.local_hash_file = os.path.join(self.local_dir, self.name_hash)
         self.local_hash2_file = os.path.join(self.local_dir, self.name_hash2)
