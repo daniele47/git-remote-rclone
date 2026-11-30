@@ -297,7 +297,7 @@ class GitRemote:
             assert self.remote_lock.endswith("r" if is_reader else "w")
             return
         # init variables
-        lock_type = "read-only" if is_reader else "read-write"
+        lock_type = "read" if is_reader else "write"
         self.remote_lock += "r" if is_reader else "w"
         # mkdir = request lock (this way other processes can SEE it)
         log(f"Requesting {lock_type} remote lock...")
