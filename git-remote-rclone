@@ -362,7 +362,8 @@ class GitRemote:
         else:
             log("Downloading remote repo files...")
             file_diff = diff_dicts(hashes, remote_hashes)
-            file_diff = [f"{self.name_repo}/{i}" for i in file_diff]
+            file_diff = "\n".join(f"+ /{self.name_repo}/{i}" for i in file_diff)
+            file_diff += "\n- **"
             cmd_rclone_sync(self.remote_url, self.local_dir, file_diff)
             hashes = generate_hashes(self.local_repo_dir)
         # validate downloaded git repo functions
