@@ -265,9 +265,8 @@ class GitRemote:
 
         # local paths
         git_dir = os.path.realpath(os.environ["GIT_DIR"])
-        sname = quote(self.git_remote_name, safe=":._-")
         surl = quote(self.remote_url, safe=":._-")
-        self.local_dir = os.path.join(git_dir, "rclone", sname, surl)
+        self.local_dir = os.path.join(git_dir, "rclone", surl)
         self.local_repo_dir = os.path.join(self.local_dir, self.name_repo)
         self.local_hash_file = os.path.join(self.local_dir, self.name_hash)
         self.local_hash2_file = os.path.join(self.local_dir, self.name_hash2)
