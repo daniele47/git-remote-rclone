@@ -335,7 +335,7 @@ class GitRemote:
             case 0:
                 # hash2 is a sentinel file to decide wheter repo is valid
                 if not Path(self.local_hash2_file).is_file():
-                    return None, f"missing repo directory at {self.remote_repo}"
+                    return None, f"missing sentinel file at '{self.remote_hash2}'"
                 # compute hash2 against locally computed hash2 to check for updates
                 hashes = generate_hashes(self.local_repo_dir)
                 write_hashes(self.local_hash_file, hashes)
@@ -344,7 +344,7 @@ class GitRemote:
                 return local_hash2 == remote_hash2, ""
             # sync failed for missing remote url
             case 3:
-                return None, f"missing sentinel file at '{self.remote_hash2}'"
+                return None, f"missing repo directory at {self.remote_url}"
             # download failed for unknown reasons
             case _:
                 err_quit("Unable to check remote status!")
