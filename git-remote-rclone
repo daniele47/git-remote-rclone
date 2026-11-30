@@ -378,12 +378,7 @@ class GitRemote:
         # compute file diff
         log("Uploading repo and hash files to remote...")
         hashes = generate_hashes(self.local_repo_dir)
-        remote_hashes = read_hashes(self.local_hash_file)
-        file_filter = diff_dicts(hashes, remote_hashes)
-        file_filter = [f"+ /{self.name_repo}/{i}" for i in file_filter]
-        file_filter += [f"+ /{self.name_hash}", f"+ /{self.name_hash2}"]
-        file_filter += [f"- /{self.name_lock}/**", f"- /{self.name_repo}/**"]
-        file_filter = "\n".join(file_filter)
+        file_filter = f"- /{self.name_lock}/**\n"
         # write hash files
         write_hashes(self.local_hash_file, hashes)
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
