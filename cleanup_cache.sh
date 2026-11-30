@@ -19,7 +19,7 @@ mapfile -d '' -t rclone_dirs < <(find "$ROOT" -type d -iwholename '*/.git/rclone
 for rclone_dir in "${rclone_dirs[@]}"; do
     # log repo
     ((i = "${i:-0}" + 1))
-    echo "- ($i) Found repository at: '$(dirname "$(dirname "$rclone_dir")")':"
+    echo -e "\033[1;34m- ($i) Found repository at: '$(dirname "$(dirname "$rclone_dir")")':\033[0m"
 
     # clear files no matter what
     mapfile -d '' files < <(find "$rclone_dir" -mindepth 1 -maxdepth 1 -type f -print0)
@@ -39,7 +39,7 @@ for rclone_dir in "${rclone_dirs[@]}"; do
 
         # skip dirs with lock
         if [[ -e "$rclone_cache_dir/lock.git-remote-rclone" ]]; then
-            echo "WARNING: Skipping '$rclone_cache_dir' as it is currently being worked on!"
+            echo -e "\033[1;33mWARNING: Skipping '$rclone_cache_dir' as it is currently being worked on!\033[0m"
             continue
         fi
 
@@ -63,5 +63,5 @@ for rclone_dir in "${rclone_dirs[@]}"; do
     done
 
     # split repos
-    echo "--------------------------------------------------------------------------------"
+    echo -e "\033[90m--------------------------------------------------------------------------------\033[0m"
 done
