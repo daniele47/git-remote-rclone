@@ -463,8 +463,9 @@ if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise ValueError("Usage: git-remote-rclone REMOTE_NAME REMOTE_URL")
 
-    if shutil.which("rclone") is None:
-        err_quit("Rclone command is not in PATH!")
+    for dep in ("git", "rclone"):
+        if shutil.which(dep) is None:
+            err_quit(f"'{dep}' command is not in PATH!")
 
     # setup default for env vars
     os.environ.setdefault("RCLONE_PROGRESS", "true")
