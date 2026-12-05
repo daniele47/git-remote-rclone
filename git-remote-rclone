@@ -355,7 +355,7 @@ class GitRemote:
 
     def download_rclone_remote(self) -> tuple[bool, str, dict]:
         # download hash file
-        log("Downloading remote hash file...")
+        log("Downloading remote hash files...")
         files = f"+ /{self.name_hash} \n+ /{self.name_hash2} \n- **\n"
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
         # validate the two hash files match
