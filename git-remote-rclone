@@ -8,7 +8,7 @@
 # - now rclone is kinda like a git server!
 #
 # Rclone config file encryption:
-# - run `secret-tool store --label="Rclone config password" service rclone-config-password` to use OS secret service
+# - script provides a default method via secret-tool to store/retrieve passwords
 # - or handle it manually using `RCLONE_PASSWORD_COMMAND` to retrieve the password
 
 
@@ -78,20 +78,32 @@ def note(msg: str, **kwargs):
     log(msg, "note", **kwargs)
 
 
-def question(msg: str, timeout_secs: int = 60) -> bool:
+def prompt(msg: str, timeout_secs: int = 60, hide_input: bool = False) -> str:
     assert 5 <= timeout_secs <= 600
-    log(f"{msg} [y/n] ({timeout_secs}s timeout --> n) ", "prompt", end="")
+    log(msg, "prompt", end="")
+    silence = "-s " if hide_input else ""
     proc = subprocess.Popen(
-        ['read answer </dev/tty && [ "$answer" = "y" ]'], shell=True
+        f'read {silence} -r answer </dev/tty && echo "$answer"',
+        shell=True,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     try:
-        proc.wait(timeout=timeout_secs)
-        return proc.returncode == 0
+        answer, _ = proc.communicate(timeout=timeout_secs)
+        if hide_input:
+            log("", "none")
+        return answer.strip()
     except subprocess.TimeoutExpired:
-        log("n", "none")
         proc.kill()
-        proc.wait()
-        return False
+        proc.communicate()
+        if hide_input:
+            log("", "none")
+        return ""
+
+
+def question(msg: str, timeout_secs: int = 60) -> bool:
+    msg = f"{msg} [y/n] ({timeout_secs}s timeout --> n) "
+    return prompt(msg, timeout_secs).lower() == "y"
 
 
 ### SUBPROCESSES ###
@@ -483,11 +495,15 @@ if __name__ == "__main__":
     # setup default for env vars
     os.environ.setdefault("RCLONE_PROGRESS", "true")
     os.environ.setdefault("RCLONE_ASKPASSWORD", "false")
-    if shutil.which("secret-tool"):
-        os.environ.setdefault(
-            "RCLONE_PASSWORD_COMMAND",
-            "secret-tool lookup service rclone-config-password",
-        )
+    rclone_pwcmd = "RCLONE_PASSWORD_COMMAND"
+    rclone_cmd = "secret-tool lookup service rclone-config-password"
+    rclone_store_cmd = 'secret-tool store --label="Rclone config password" service rclone-config-password'
+    if shutil.which("secret-tool") and not os.environ.get(rclone_pwcmd):
+        if cmd([f"{rclone_cmd} &>/dev/null"], shell=True, check=False).returncode != 0:
+            prompt_msg = "Insert rclone config password (leave empty if not set): "
+            pw = prompt(prompt_msg, hide_input=True)
+            cmd([rclone_store_cmd], shell=True, text=True, input=pw or "[EMPTY]")
+        os.environ[rclone_pwcmd] = rclone_cmd
 
     git_remote = GitRemote(sys.argv[1], sys.argv[2])
     try:
