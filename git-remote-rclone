@@ -78,8 +78,9 @@ def note(msg: str, **kwargs):
     log(msg, "note", **kwargs)
 
 
-def prompt(msg: str, timeout_secs: int = 60, hide_input: bool = False) -> str:
+def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
     assert 5 <= timeout_secs <= 600
+    msg = f"{msg} ({timeout_secs}s timeout --> '{default}') "
     log(msg, "prompt", end="")
     silence = "-s " if hide_input else ""
     proc = subprocess.Popen(
@@ -93,17 +94,19 @@ def prompt(msg: str, timeout_secs: int = 60, hide_input: bool = False) -> str:
         if hide_input:
             log("", "none")
         return answer.strip()
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
         proc.kill()
         proc.communicate()
         if hide_input:
+            # restore terminal after hidden read
+            cmd(["stty echo </dev/tty"], shell=True)
             log("", "none")
-        return ""
+        return default
 
 
 def question(msg: str, timeout_secs: int = 60) -> bool:
-    msg = f"{msg} [y/n] ({timeout_secs}s timeout --> n) "
-    return prompt(msg, timeout_secs).lower() == "y"
+    msg = f"{msg} [y/n]"
+    return prompt(msg, timeout_secs, default="n").lower() == "y"
 
 
 ### SUBPROCESSES ###
@@ -500,9 +503,12 @@ if __name__ == "__main__":
     rclone_store_cmd = 'secret-tool store --label="Rclone config password" service rclone-config-password'
     if shutil.which("secret-tool") and not os.environ.get(rclone_pwcmd):
         if cmd([f"{rclone_cmd} &>/dev/null"], shell=True, check=False).returncode != 0:
-            prompt_msg = "Insert rclone config password (leave empty if not set): "
+            prompt_msg = "Insert rclone config password (type whatever if not set):"
             pw = prompt(prompt_msg, hide_input=True)
-            cmd([rclone_store_cmd], shell=True, text=True, input=pw or "[EMPTY]")
+            if pw:
+                cmd([rclone_store_cmd], shell=True, text=True, input=pw)
+            else:
+                err_quit("No password was specified!")
         os.environ[rclone_pwcmd] = rclone_cmd
 
     git_remote = GitRemote(sys.argv[1], sys.argv[2])
