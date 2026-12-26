@@ -86,6 +86,11 @@ def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
     assert 5 <= timeout_secs <= 600
     msg = f"{msg} ({timeout_secs}s timeout --> '{default}') "
     log(msg, "prompt", end="")
+    if not sys.stdin.isatty():
+        log("", "none")
+        msg = f"Non-interactive stdin detected, skipping prompt (using default '{default}')"
+        warn(msg)
+        return default
     silence = "-s " if hide_input else ""
     proc = subprocess.Popen(
         f'read {silence} -r answer </dev/tty && echo "$answer"',
@@ -500,7 +505,7 @@ if __name__ == "__main__":
             err_quit(f"'{dep}' command is not in PATH!")
 
     # setup default for env vars
-    os.environ.setdefault("RCLONE_PROGRESS", "true")
+    os.environ.setdefault("RCLONE_PROGRESS", "true" if sys.stderr.isatty() else "false")
     os.environ.setdefault("RCLONE_ASKPASSWORD", "false")
     rclone_pwcmd = "RCLONE_PASSWORD_COMMAND"
     rclone_cmd = "secret-tool lookup service rclone-config-password"
