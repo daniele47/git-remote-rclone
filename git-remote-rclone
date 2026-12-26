@@ -43,22 +43,23 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
             prefix = "[?] "
         case "info":
             color = "\x1b[1;30m"
-            prefix = "LOG: "
+            prefix = "[.] "
         case "note":
             color = "\x1b[1;34m"
-            prefix = "NOTE: "
+            prefix = "[*] "
         case "warning":
             color = "\x1b[1;33m"
-            prefix = "WARNING: "
+            prefix = "[!] "
         case "error":
             color = "\x1b[1;31m"
-            prefix = "ERROR: "
+            prefix = "[x] "
         case _:
             raise ValueError(f"Invalid log kind: {kind}")
     # log message (remove colors with not interactive output)
     if not sys.stderr.isatty():
         color = ""
         clear = ""
+        prefix = f"{kind.upper()}: "
     print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
     # early quit
     if exit_code is not None:
