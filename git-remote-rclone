@@ -263,27 +263,21 @@ def purge_unlisted(directory: str, names: set[str]):
 
 ### GIT REMOTE ###
 class GitRemote:
+    NAME_REPO = "repo.git-remote-rclone"
+    NAME_HASH = "hash.git-remote-rclone"
+    NAME_HASH2 = "hash2.git-remote-rclone"
+    NAME_LOCK = "lock.git-remote-rclone"
+    NAME_ALL = frozenset({NAME_REPO, NAME_LOCK, NAME_HASH, NAME_HASH2})
+
     def __init__(self, git_remote_name: str, remote_url: str):
         self.git_remote_name = git_remote_name
 
-        # file names
-        self.name_repo = "repo.git-remote-rclone"
-        self.name_hash = "hash.git-remote-rclone"
-        self.name_hash2 = "hash2.git-remote-rclone"
-        self.name_lock = "lock.git-remote-rclone"
-        self.name_all = {
-            self.name_repo,
-            self.name_lock,
-            self.name_hash,
-            self.name_hash2,
-        }
-
         # rclone remote paths
         self.remote_url = remote_url.rstrip("/")
-        self.remote_repo = f"{self.remote_url}/{self.name_repo}"
-        self.remote_hash = f"{self.remote_url}/{self.name_hash}"
-        self.remote_hash2 = f"{self.remote_url}/{self.name_hash2}"
-        self.remote_lock_root = f"{self.remote_url}/{self.name_lock}"
+        self.remote_repo = f"{self.remote_url}/{self.NAME_REPO}"
+        self.remote_hash = f"{self.remote_url}/{self.NAME_HASH}"
+        self.remote_hash2 = f"{self.remote_url}/{self.NAME_HASH2}"
+        self.remote_lock_root = f"{self.remote_url}/{self.NAME_LOCK}"
         self.remote_lock = f"{self.remote_lock_root}/{secrets.token_hex(32)}"
         self.remote_lock_acquired = False
 
@@ -292,10 +286,10 @@ class GitRemote:
         top_dir = os.path.join(cache_dir, "git-remote-rclone")
         surl = quote(self.remote_url, safe=":._-")
         self.local_dir = os.path.join(top_dir, surl)
-        self.local_repo_dir = os.path.join(self.local_dir, self.name_repo)
-        self.local_hash_file = os.path.join(self.local_dir, self.name_hash)
-        self.local_hash2_file = os.path.join(self.local_dir, self.name_hash2)
-        self.local_lock_dir = os.path.join(self.local_dir, self.name_lock)
+        self.local_repo_dir = os.path.join(self.local_dir, self.NAME_REPO)
+        self.local_hash_file = os.path.join(self.local_dir, self.NAME_HASH)
+        self.local_hash2_file = os.path.join(self.local_dir, self.NAME_HASH2)
+        self.local_lock_dir = os.path.join(self.local_dir, self.NAME_LOCK)
         self.local_lock_acquired = False
 
     def init_local_resources(self):
@@ -352,7 +346,7 @@ class GitRemote:
     def premptive_hash_download(self) -> tuple[bool | None, str, dict]:
         # try downloading hash2 (hash of the hash file)
         log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
-        files = f"+ /{self.name_hash2} \n- **\n"
+        files = f"+ /{self.NAME_HASH2} \n- **\n"
         code = cmd_rclone_sync(self.remote_url, self.local_dir, files, check=False)
         match code:
             # sync successfull
@@ -380,7 +374,7 @@ class GitRemote:
     def download_rclone_remote(self) -> tuple[bool, str, dict]:
         # download hash file
         log("Downloading remote hash files...")
-        files = f"+ /{self.name_hash} \n+ /{self.name_hash2} \n- **\n"
+        files = f"+ /{self.NAME_HASH} \n+ /{self.NAME_HASH2} \n- **\n"
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
         # validate the two hash files match
         if file_hash(self.local_hash_file) != Path(self.local_hash2_file).read_text():
@@ -395,8 +389,8 @@ class GitRemote:
         else:
             log("Downloading remote repo files...")
             file_diff = eq_dicts(hashes, remote_hashes)
-            file_diff = "\n".join(f"- /{self.name_repo}/{i}" for i in file_diff)
-            file_diff += f"\n+ /{self.name_repo}/**\n- **\n"
+            file_diff = "\n".join(f"- /{self.NAME_REPO}/{i}" for i in file_diff)
+            file_diff += f"\n+ /{self.NAME_REPO}/**\n- **\n"
             cmd_rclone_sync(self.remote_url, self.local_dir, file_diff)
             hashes = generate_hashes(self.local_repo_dir)
         # validate downloaded git repo functions
@@ -415,15 +409,15 @@ class GitRemote:
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # upload hashes
         log("Uploading hashes to remote...")
-        file_diff = f"+ /{self.name_hash}\n+ /{self.name_hash2}\n- **\n"
+        file_diff = f"+ /{self.NAME_HASH}\n+ /{self.NAME_HASH2}\n- **\n"
         cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
         # sync everything that needs to be synced
         log("Uploading repo to remote...")
         file_diff = eq_dicts(hashes, remote_hashes)
-        file_diff = "\n".join(f"- /{self.name_repo}/{i}" for i in file_diff)
-        file_diff += f"\n- /{self.name_hash}\n- /{self.name_hash2}"
-        file_diff += f"\n- /{self.name_lock}/**\n"
-        purge_unlisted(self.local_dir, self.name_all)
+        file_diff = "\n".join(f"- /{self.NAME_REPO}/{i}" for i in file_diff)
+        file_diff += f"\n- /{self.NAME_HASH}\n- /{self.NAME_HASH2}"
+        file_diff += f"\n- /{self.NAME_LOCK}/**\n"
+        purge_unlisted(self.local_dir, set(self.NAME_ALL))
         cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
 
     def init_remote_prompt(self):
