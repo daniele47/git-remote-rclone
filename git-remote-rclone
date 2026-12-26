@@ -59,7 +59,7 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
     if not sys.stderr.isatty():
         color = ""
         clear = ""
-        prefix = f"{kind.upper()}: "
+        prefix = f"{kind.upper()}: " if kind != "none" else ""
     print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
     # early quit
     if exit_code is not None:
@@ -86,21 +86,16 @@ def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
     assert 5 <= timeout_secs <= 600
     msg = f"{msg} ({timeout_secs}s timeout --> '{default}') "
     log(msg, "prompt", end="")
-    if not sys.stdin.isatty():
-        log("", "none")
-        msg = f"Non-interactive stdin detected, skipping prompt (using default '{default}')"
-        warn(msg)
-        return default
     silence = "-s " if hide_input else ""
     proc = subprocess.Popen(
-        f'read {silence} -r answer </dev/tty && echo "$answer"',
+        f'read {silence} -r answer 2>/dev/null </dev/tty && echo "$answer"',
         shell=True,
         stdout=subprocess.PIPE,
         text=True,
     )
     try:
         answer, _ = proc.communicate(timeout=timeout_secs)
-        if hide_input:
+        if proc.returncode != 0 or hide_input:
             log("", "none")
         return answer.strip()
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
