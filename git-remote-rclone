@@ -65,17 +65,20 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
         sys.exit(exit_code)
 
 
-def warn(msg: str, **kwargs):
-    log(msg, "warning", **kwargs)
+def warn(*args, **kwargs):
+    kwargs["kind"] = "warning"
+    log(*args, **kwargs)
 
 
-def err_quit(msg: str, **kwargs):
+def err_quit(*args, **kwargs):
     kwargs.setdefault("exit_code", 1)
-    log(msg, "error", **kwargs)
+    kwargs["kind"] = "error"
+    log(*args, **kwargs)
 
 
-def note(msg: str, **kwargs):
-    log(msg, "note", **kwargs)
+def note(*args, **kwargs):
+    kwargs["kind"] = "note"
+    log(*args, **kwargs)
 
 
 def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
