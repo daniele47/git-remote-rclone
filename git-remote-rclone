@@ -28,7 +28,7 @@ def send(msg: str):
     print(f"{msg}", end="", flush=True, file=sys.stdout)
 
 
-def log(msg: str, kind: str, exit_code: int | None = None, end=None):
+def log(msg: str, kind: str, exit_code=None, end=None):
     color = ""
     prefix = ""
     clear = "\x1b[0m"
