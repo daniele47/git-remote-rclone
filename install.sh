@@ -10,6 +10,7 @@
 #   - UNINSTALL=        : uninstall the script
 #   - INSTALL=          : install the script
 #   - UPDATE=           : uninstall and then reinstall the script
+#   - DEBUG=            : install the script via symlink
 
 set -e
 
@@ -30,8 +31,18 @@ if [[ -v UNINSTALL || -v UPDATE ]]; then
         echo "- Git-remote-rclone was succesfully uninstalled!"
     fi
 fi
-if [[ -v INSTALL || -v UPDATE || ! -v UNINSTALL ]]; then
-    if cmp -s "$SCRIPT_PATH" "$LOCAL_BIN_PATH" &>/dev/null; then
+if [[ -v DEBUG ]]; then
+    # install as symlink operations
+    mkdir -p "$LOCAL_BIN_PATH_DIR"
+    if [ -L "$LOCAL_BIN_PATH" ] && [ "$(readlink "$LOCAL_BIN_PATH")" == "$SCRIPT_PATH" ]; then
+        echo "- Git-remote-rclone was already installed as a symlink!"
+    else
+        ln -sfn "$SCRIPT_PATH" "$LOCAL_BIN_PATH"
+        echo "- Git-remote-rclone was succesfully installed as a symlink!"
+    fi
+elif [[ -v INSTALL || -v UPDATE || ! -v UNINSTALL ]]; then
+    # install operations
+    if ! [ -L "$LOCAL_BIN_PATH" ] && cmp -s "$SCRIPT_PATH" "$LOCAL_BIN_PATH" &>/dev/null; then
         echo "- Script was already installed!"
     else
         rm -f "$LOCAL_BIN_PATH"
