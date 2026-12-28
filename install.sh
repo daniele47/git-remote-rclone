@@ -9,6 +9,7 @@
 #  <<< possible exclusive actions >>>
 #   - UNINSTALL=        : uninstall the script
 #   - INSTALL=          : install the script
+#   - UPDATE=           : uninstall and then reinstall the script
 
 set -e
 
@@ -19,22 +20,20 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/git-remote-rclone"
 
 # update/uninstall
-if [[ -v UNINSTALL ]]; then
+if [[ -v UNINSTALL || -v UPDATE ]]; then
     # uninstall operations
     if [[ ! -f "$LOCAL_BIN_PATH" ]]; then
         echo "- Git-remote-rclone was already uninstalled!"
     else
-        echo "- Uninstalling git-remote-rclone..."
         rm "$LOCAL_BIN_PATH"
-        rmdir "$LOCAL_BIN_PATH_DIR" || true
+        rmdir "$LOCAL_BIN_PATH_DIR" 2>/dev/null || true
         echo "- Git-remote-rclone was succesfully uninstalled!"
     fi
-    exit 0
-else
+fi
+if [[ -v INSTALL || -v UPDATE || ! -v UNINSTALL ]]; then
     if cmp -s "$SCRIPT_PATH" "$LOCAL_BIN_PATH" &>/dev/null; then
         echo "- Script was already installed!"
     else
-        echo "- Installing git-remote-rclone..."
         rm -f "$LOCAL_BIN_PATH"
         mkdir -p "$LOCAL_BIN_PATH_DIR"
         cp "$SCRIPT_PATH" "$LOCAL_BIN_PATH"
