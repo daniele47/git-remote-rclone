@@ -28,7 +28,7 @@ def send(msg: str):
     print(f"{msg}", end="", flush=True, file=sys.stdout)
 
 
-def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
+def log(msg: str, kind: str, exit_code: int | None = None, end=None):
     color = ""
     prefix = ""
     clear = "\x1b[0m"
@@ -64,22 +64,6 @@ def log(msg: str, kind: str = "info", exit_code: int | None = None, end=None):
     # early quit
     if exit_code is not None:
         sys.exit(exit_code)
-
-
-def warn(*args, **kwargs):
-    kwargs["kind"] = "warning"
-    log(*args, **kwargs)
-
-
-def err_quit(*args, **kwargs):
-    kwargs.setdefault("exit_code", 1)
-    kwargs["kind"] = "error"
-    log(*args, **kwargs)
-
-
-def note(*args, **kwargs):
-    kwargs["kind"] = "note"
-    log(*args, **kwargs)
 
 
 def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
@@ -302,7 +286,7 @@ class GitRemote:
             Path(self.local_lock_dir).mkdir()
             self.local_lock_acquired = True
         except FileExistsError as e:
-            err_quit(f"Could not acquire local lock at '{e.filename}'!")
+            log(f"Could not acquire local lock at '{e.filename}'!", "error", 1)
 
     def acquire_remote_lock(self, is_reader: bool):
         # don't double lock
@@ -314,16 +298,17 @@ class GitRemote:
         lock_type = "read" if is_reader else "write"
         self.remote_lock += "r" if is_reader else "w"
         # mkdir = request lock (this way other processes can SEE it)
-        log(f"Requesting {lock_type} remote lock...")
+        log(f"Requesting {lock_type} remote lock...", kind="info")
         self.remote_lock_acquired = True  # instantly set so cleanup happens
         cmd_rclone_mkdir(self.remote_lock)
         # ls = conferm lock isn't conflicting with anyone else
-        log("Confirming remote lock ownership...")
+        log("Confirming remote lock ownership...", "info")
         locks = cmd_rclone_ls(self.remote_lock_root)
         # allow either a single writer, or endless readers!
         all_readers = all(s.endswith("r") for s in locks)
         if len(locks) == 0 or (len(locks) > 1 and not all_readers):
-            err_quit(f"Could not acquire remote lock at '{self.remote_lock_root}'!")
+            msg = f"Could not acquire remote lock at '{self.remote_lock_root}'!"
+            log(msg, "error", 1)
 
     def release_resources(self):
         # clean everything that doesn't need to persist though runs
@@ -340,7 +325,8 @@ class GitRemote:
 
     def premptive_hash_download(self) -> tuple[bool | None, str, dict]:
         # try downloading hash2 (hash of the hash file)
-        log(f"Validating url 'rclone::{self.remote_url}' and checking differences...")
+        msg = f"Validating url 'rclone::{self.remote_url}' and checking differences..."
+        log(msg, "info")
         files = f"+ /{self.NAME_HASH2} \n- **\n"
         code = cmd_rclone_sync(self.remote_url, self.local_dir, files, check=False)
         match code:
@@ -363,12 +349,12 @@ class GitRemote:
                 return None, f"missing repo directory at {self.remote_url}", {}
             # download failed for unknown reasons
             case _:
-                err_quit("Unable to check remote status!")
+                log("Unable to check remote status!", "error", 1)
                 assert False
 
     def download_rclone_remote(self) -> tuple[bool, str, dict]:
         # download hash file
-        log("Downloading remote hash files...")
+        log("Downloading remote hash files...", "info")
         files = f"+ /{self.NAME_HASH} \n+ /{self.NAME_HASH2} \n- **\n"
         cmd_rclone_sync(self.remote_url, self.local_dir, files)
         # validate the two hash files match
@@ -379,10 +365,10 @@ class GitRemote:
         remote_hashes = read_hashes(self.local_hash_file)
         # no diff
         if hashes == remote_hashes:
-            note("Remote repo already matches local repo!")
+            log("Remote repo already matches local repo!", "note")
         # sync only files that differ
         else:
-            log("Downloading remote repo files...")
+            log("Downloading remote repo files...", "info")
             file_diff = eq_dicts(hashes, remote_hashes)
             file_diff = "\n".join(f"- /{self.NAME_REPO}/{i}" for i in file_diff)
             file_diff += f"\n+ /{self.NAME_REPO}/**\n- **\n"
@@ -403,11 +389,11 @@ class GitRemote:
         write_hashes(self.local_hash_file, hashes)
         Path(self.local_hash2_file).write_text(file_hash(self.local_hash_file))
         # upload hashes
-        log("Uploading hashes to remote...")
+        log("Uploading hashes to remote...", "info")
         file_diff = f"+ /{self.NAME_HASH}\n+ /{self.NAME_HASH2}\n- **\n"
         cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
         # sync everything that needs to be synced
-        log("Uploading repo to remote...")
+        log("Uploading repo to remote...", "info")
         file_diff = eq_dicts(hashes, remote_hashes)
         file_diff = "\n".join(f"- /{self.NAME_REPO}/{i}" for i in file_diff)
         file_diff += f"\n- /{self.NAME_HASH}\n- /{self.NAME_HASH2}"
@@ -418,7 +404,7 @@ class GitRemote:
     def init_remote_prompt(self):
         msg = "Do you want to create the repository, aware it MIGHT DELETE FILES?"
         if not question(msg):
-            err_quit("Nothing left to do!")
+            log("Nothing left to do!", "error", 1)
         cmd_git_init(self.local_repo_dir)
 
     def communicate(self):
@@ -436,29 +422,29 @@ class GitRemote:
                 match ok:
                     # valid and matching repo
                     case True:
-                        note("Remote repo already matches local repo!")
+                        log("Remote repo already matches local repo!", "note")
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(False)
                         ok, msg, h = self.download_rclone_remote()
                         remote_hashes = h
                         if not ok:
-                            warn(f"Remore repo is invalid: {msg}")
+                            log(f"Remore repo is invalid: {msg}", "warning")
                             self.init_remote_prompt()
                     # invalid repo
                     case None:
-                        warn(f"Remore repo is invalid: {msg}")
+                        log(f"Remore repo is invalid: {msg}", "warning")
                         self.init_remote_prompt()
 
                 # send to local server
-                log("Pushing packs into local server...")
+                log("Pushing packs into local server...", "info")
                 prev_refs = cmd_git_refs(self.local_repo_dir)
                 cmd_git_receive_pack(self.local_repo_dir)
                 after_refs = cmd_git_refs(self.local_repo_dir)
 
                 # upload to remote if refs changed
                 if prev_refs == after_refs:
-                    note("Refs did not change, early quitting!", exit_code=0)
+                    log("Refs did not change, early quitting!", "note", 0)
                 self.acquire_remote_lock(False)
                 self.upload_rclone_remote(remote_hashes)
 
@@ -468,19 +454,19 @@ class GitRemote:
                 match ok:
                     # valid and matching repo
                     case True:
-                        note("Remote repo already matches local repo!")
+                        log("Remote repo already matches local repo!", "note")
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(True)
                         ok, msg, _ = self.download_rclone_remote()
                         if not ok:
-                            err_quit(f"Remore repo is invalid: {msg}")
+                            log(f"Remore repo is invalid: {msg}", "error", 1)
                     # invalid repo
                     case None:
-                        err_quit(f"Remore repo is invalid: {msg}")
+                        log(f"Remore repo is invalid: {msg}", "error", 1)
 
                 # receive from local server
-                log("Pulling packs from local server...")
+                log("Pulling packs from local server...", "info")
                 cmd_git_upload_pack(self.local_repo_dir)
 
 
@@ -491,7 +477,7 @@ if __name__ == "__main__":
 
     for dep in ("git", "rclone"):
         if shutil.which(dep) is None:
-            err_quit(f"'{dep}' command is not in PATH!")
+            log(f"'{dep}' command is not in PATH!", "error", 1)
 
     # setup default for env vars
     os.environ.setdefault("RCLONE_PROGRESS", "true" if sys.stderr.isatty() else "false")
@@ -506,7 +492,7 @@ if __name__ == "__main__":
             if pw:
                 cmd([rclone_store_cmd], shell=True, text=True, input=pw)
             else:
-                err_quit("No password was specified!")
+                log("No password was specified!", "error", 1)
         os.environ[rclone_pwcmd] = rclone_cmd
 
     git_remote = GitRemote(sys.argv[1], sys.argv[2])
