@@ -34,7 +34,8 @@ def log(msg: str, kind: str, exit_code=None, end=None):
     clear = "\x1b[0m"
     # detect text color
     match kind:
-        case "none":
+        case "whitespace":
+            assert msg.isspace()
             color = ""
             prefix = ""
             clear = ""
@@ -57,10 +58,10 @@ def log(msg: str, kind: str, exit_code=None, end=None):
             raise ValueError(f"Invalid log kind: {kind}")
     # log message (remove colors with not interactive output)
     if not sys.stderr.isatty():
-        color = ""
-        clear = ""
-        prefix = f"{kind.upper()}: " if kind != "none" else ""
-    print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
+        if kind != "whitespace":
+            print(f"{kind.upper()}: {msg}", file=sys.stderr, flush=True)
+    else:
+        print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
     # early quit
     if exit_code is not None:
         sys.exit(exit_code)
@@ -80,7 +81,7 @@ def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
     try:
         answer, _ = proc.communicate(timeout=timeout_secs)
         if proc.returncode != 0 or hide_input:
-            log("", "none")
+            log("", "whitespace")
         return answer.strip()
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
         proc.kill()
@@ -88,7 +89,7 @@ def prompt(msg: str, timeout_secs=60, hide_input=False, default="") -> str:
         if hide_input:
             # restore terminal after hidden read
             cmd(["stty echo </dev/tty"], shell=True)
-            log("", "none")
+            log("", "whitespace")
         return default
 
 
