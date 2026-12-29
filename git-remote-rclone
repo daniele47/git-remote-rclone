@@ -22,13 +22,18 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
+PREV_LINES = 0
+
 
 ### COMUNICATION ###
 def send(msg: str):
     print(f"{msg}", end="", flush=True, file=sys.stdout)
 
 
-def log(msg: str, kind: str, exit_code=None, end=None):
+def log(
+    msg: str, kind: str, exit_code=None, end=None, extraprevlines=0, instaclear=False
+):
+    global PREV_LINES
     color = ""
     prefix = ""
     clear = "\x1b[0m"
@@ -61,7 +66,16 @@ def log(msg: str, kind: str, exit_code=None, end=None):
         if kind != "whitespace":
             print(f"{kind.upper()}: {msg}", file=sys.stderr, flush=True)
     else:
+        PREV_LINES += extraprevlines
+        if PREV_LINES:
+            # print(f"*** deleting {PREV_LINES} lines ***", file=sys.stderr, flush=True)
+            print(f"\x1b[{PREV_LINES}A\r\x1b[J", file=sys.stderr, flush=True, end="")
+            PREV_LINES = 0
         print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
+        PREV_LINES = 1
+        if instaclear or exit_code is not None:
+            # print(f"### deleting {PREV_LINES} lines ###", file=sys.stderr, flush=True)
+            print(f"\x1b[{PREV_LINES}A\r\x1b[J", file=sys.stderr, flush=True, end="")
     # early quit
     if exit_code is not None:
         sys.exit(exit_code)
@@ -366,7 +380,7 @@ class GitRemote:
         remote_hashes = read_hashes(self.local_hash_file)
         # no diff
         if hashes == remote_hashes:
-            log("Remote repo already matches local repo!", "note")
+            log("Remote repo already matches local repo!", "note", extraprevlines=4)
         # sync only files that differ
         else:
             log("Downloading remote repo files...", "info")
@@ -423,7 +437,8 @@ class GitRemote:
                 match ok:
                     # valid and matching repo
                     case True:
-                        log("Remote repo already matches local repo!", "note")
+                        msg = "Remote repo already matches local repo!"
+                        log(msg, "note", extraprevlines=4)
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(False)
@@ -455,7 +470,11 @@ class GitRemote:
                 match ok:
                     # valid and matching repo
                     case True:
-                        log("Remote repo already matches local repo!", "note")
+                        log(
+                            "Remote repo already matches local repo!",
+                            "note",
+                            extraprevlines=4,
+                        )
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(True)
@@ -481,8 +500,8 @@ if __name__ == "__main__":
             log(f"'{dep}' command is not in PATH!", "error", 1)
 
     # setup default for env vars
-    os.environ.setdefault("RCLONE_PROGRESS", "true" if sys.stderr.isatty() else "false")
-    os.environ.setdefault("RCLONE_ASKPASSWORD", "false")
+    os.environ["RCLONE_PROGRESS"] = "true" if sys.stderr.isatty() else "false"
+    os.environ["RCLONE_ASKPASSWORD"] = "false"
     rclone_pwcmd = "RCLONE_PASSWORD_COMMAND"
     rclone_cmd = "secret-tool lookup service rclone-config-password"
     rclone_store_cmd = 'secret-tool store --label="Rclone config password" service rclone-config-password'
