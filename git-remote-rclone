@@ -30,9 +30,16 @@ def send(msg: str):
     print(f"{msg}", end="", flush=True, file=sys.stdout)
 
 
-def log(
-    msg: str, kind: str, exit_code=None, end=None, extraprevlines=0, instaclear=False
-):
+def _clear_lines(extraprevlines=0):
+    global PREV_LINES
+    PREV_LINES += extraprevlines
+    if PREV_LINES:
+        # print(f"*** deleting {PREV_LINES} lines ***", file=sys.stderr, flush=True)
+        print(f"\x1b[{PREV_LINES}A\r\x1b[J", file=sys.stderr, flush=True, end="")
+        PREV_LINES = 0
+
+
+def log(msg: str, kind: str, exit_code=None, end=None, extralines=0, instaclear=False):
     global PREV_LINES
     color = ""
     prefix = ""
@@ -66,16 +73,11 @@ def log(
         if kind != "whitespace":
             print(f"{kind.upper()}: {msg}", file=sys.stderr, flush=True)
     else:
-        PREV_LINES += extraprevlines
-        if PREV_LINES:
-            # print(f"*** deleting {PREV_LINES} lines ***", file=sys.stderr, flush=True)
-            print(f"\x1b[{PREV_LINES}A\r\x1b[J", file=sys.stderr, flush=True, end="")
-            PREV_LINES = 0
+        _clear_lines(extralines)
         print(f"{color}{prefix}{msg}{clear}", file=sys.stderr, flush=True, end=end)
         PREV_LINES = 1
         if instaclear or exit_code is not None:
-            # print(f"### deleting {PREV_LINES} lines ###", file=sys.stderr, flush=True)
-            print(f"\x1b[{PREV_LINES}A\r\x1b[J", file=sys.stderr, flush=True, end="")
+            _clear_lines()
     # early quit
     if exit_code is not None:
         sys.exit(exit_code)
@@ -380,7 +382,7 @@ class GitRemote:
         remote_hashes = read_hashes(self.local_hash_file)
         # no diff
         if hashes == remote_hashes:
-            log("Remote repo already matches local repo!", "note", extraprevlines=4)
+            log("Remote repo already matches local repo!", "note", extralines=4)
         # sync only files that differ
         else:
             log("Downloading remote repo files...", "info")
@@ -408,7 +410,7 @@ class GitRemote:
         file_diff = f"+ /{self.NAME_HASH}\n+ /{self.NAME_HASH2}\n- **\n"
         cmd_rclone_sync(self.local_dir, self.remote_url, file_diff)
         # sync everything that needs to be synced
-        log("Uploading repo to remote...", "info")
+        log("Uploading repo to remote...", "info", extralines=4)
         file_diff = eq_dicts(hashes, remote_hashes)
         file_diff = "\n".join(f"- /{self.NAME_REPO}/{i}" for i in file_diff)
         file_diff += f"\n- /{self.NAME_HASH}\n- /{self.NAME_HASH2}"
@@ -438,7 +440,7 @@ class GitRemote:
                     # valid and matching repo
                     case True:
                         msg = "Remote repo already matches local repo!"
-                        log(msg, "note", extraprevlines=4)
+                        log(msg, "note", extralines=4)
                     # valid but not matching repo
                     case False:
                         self.acquire_remote_lock(False)
@@ -453,7 +455,7 @@ class GitRemote:
                         self.init_remote_prompt()
 
                 # send to local server
-                log("Pushing packs into local server...", "info")
+                log("Pushing packs into local server...", "info", instaclear=True)
                 prev_refs = cmd_git_refs(self.local_repo_dir)
                 cmd_git_receive_pack(self.local_repo_dir)
                 after_refs = cmd_git_refs(self.local_repo_dir)
@@ -473,7 +475,7 @@ class GitRemote:
                         log(
                             "Remote repo already matches local repo!",
                             "note",
-                            extraprevlines=4,
+                            extralines=4,
                         )
                     # valid but not matching repo
                     case False:
@@ -486,7 +488,7 @@ class GitRemote:
                         log(f"Remore repo is invalid: {msg}", "error", 1)
 
                 # receive from local server
-                log("Pulling packs from local server...", "info")
+                log("Pulling packs from local server...", "info", instaclear=True)
                 cmd_git_upload_pack(self.local_repo_dir)
 
 
