@@ -47,7 +47,6 @@ def log(msg: str, kind: str, exit_code=None, end=None, extralines=0, instaclear=
     # detect text color
     match kind:
         case "whitespace":
-            assert msg.isspace()
             color = ""
             prefix = ""
             clear = ""
@@ -465,6 +464,7 @@ class GitRemote:
                     log("Refs did not change, early quitting!", "note", 0)
                 self.acquire_remote_lock(False)
                 self.upload_rclone_remote(remote_hashes)
+                log("", "whitespace", extralines=4, instaclear=True)
 
             # git pull operation
             case ["connect", "git-upload-pack"]:
